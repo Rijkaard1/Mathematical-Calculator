@@ -2,6 +2,8 @@
 import { compute } from '../src/engine/index.js';
 import { solve } from '../src/engine/antiderivative.js';
 import * as S from '../src/engine/sym.js';
+import { math, normalize } from '../src/engine/common.js';
+import { PROBLEMS } from './hard-integrals.mjs';
 const cases = [
  ['arithmetic',{expr:'(3 + 4) × 12 ÷ 7'}],['arithmetic',{expr:'2^10 - 5!'}],['arithmetic',{expr:'1/3 + 1/4'}],['arithmetic',{expr:'√(16) + sin(π/2)'}],['arithmetic',{expr:'-3+5*2'}],['arithmetic',{expr:'5/0'}],['arithmetic',{expr:'ln(e) + log(100)'}],['arithmetic',{expr:'0.1+0.2'}],['arithmetic',{expr:'x+1'}],['arithmetic',{expr:'2*(3+'}],['arithmetic',{expr:'√(-4)'}],['arithmetic',{expr:'(3+2i)×(1−i)'}],['arithmetic',{expr:'e^(i×π)'}],['arithmetic',{expr:'(-8)^(1/3)'}],
  ['algebra',{expr:'x^2 - 5x + 6 = 0',var:'x'},'Solve'],['algebra',{expr:'2x+3=7'},'Solve'],['algebra',{expr:'x^2=2'},'Solve'],['algebra',{expr:'x^2+1=0'},'Solve'],['algebra',{expr:'x^2+2x+5=0'},'Solve'],['algebra',{expr:'x^3=1'},'Solve'],['algebra',{expr:'x^4+1=0'},'Solve'],['algebra',{expr:'(x+1)^3'},'Expand'],['algebra',{expr:'x^4-1'},'Factor'],['algebra',{expr:'(x^2-1)/(x-1)'},'Simplify'],['algebra',{expr:'sin(x)^2+cos(x)^2'},'Simplify'],
@@ -37,5 +39,30 @@ for (const [expr, to, value] of limits) {
   const y = r.graph?.points?.[0]?.y ?? r.graph?.level
   if (!(Math.abs(y - value) < 1e-6)) { wrong++; console.log('WRONG limit', expr, y) }
 }
+// Every problem in the collection. The answer's slope is measured numerically and
+// compared with math.js's own reading of the question, so the solver isn't marking its own work.
+for (const { expr } of PROBLEMS) {
+  const src = normalize(expr)
+  const r = solve(S.fromText(src), 'x')
+  const asked = math.compile(src)
+  const F = (x) => S.evaluate(r.F, { x })
+  let points = 0
+  let good = !!r
+  for (const x of /\d{3,}/.test(src) ? [2e-4, 7e-4, 0.31, 0.9991, 0.9997, 1.0002, 1.0011] : [0.21, 0.33, 0.47, 0.72, 1.12, 1.31, 1.52, 1.83, 2.7, 3.4, 60, -0.6, -1.4]) {
+    if (!r || (r.where ?? []).some((w) => !(S.evaluate(w, { x }) > 0))) continue
+    let y = asked.evaluate({ x })
+    if (typeof y !== 'number') {
+      if (!y || Math.abs(y.im) > 1e-9) continue
+      y = y.re
+    }
+    const h = /\d{3,}/.test(src) ? 1e-7 : 1e-4 * Math.min(1, Math.abs(x))
+    const slope = (8 * (F(x + h) - F(x - h)) - (F(x + 2 * h) - F(x - 2 * h))) / (12 * h)
+    if (!Number.isFinite(y) || !Number.isFinite(slope)) continue
+    points++
+    if (Math.abs(slope - y) > 1e-4 * Math.max(1, Math.abs(y))) good = false
+  }
+  if (!good || !points) { wrong++; console.log('WRONG collection', expr) }
+}
+console.log(`\n${PROBLEMS.length} problems from the collection checked`)
 console.log(`\n${integrals.length} integrals and ${limits.length} limits checked, ${wrong} wrong`)
 process.exitCode = wrong ? 1 : 0

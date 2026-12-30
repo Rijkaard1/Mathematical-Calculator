@@ -109,7 +109,18 @@ The answer always ends with **+ C**, and every answer is checked by differentiat
 | ∫ sin²x dx | x/2 − sin(2x)/4 + C | Half-angle formula |
 | ∫ √(4 − x²) dx | x√(4 − x²)/2 + 2 arcsin(x/2) + C | Trig substitution |
 | ∫ 1/x dx | ln\|x\| + C | Standard integral |
-| ∫ e^(−x²) dx | No elementary antiderivative | Explains why, and suggests using limits |
+| ∫ 1/(2 + cos x) dx | (2/√3) arctan(tan(x/2)/√3) + C | Half-angle substitution |
+| ∫ √(tan x) dx | Logs and arctans of √(tan x) | Substitution, then a quartic split with √2 |
+| ∫ x²/√(−x² + 3x − 2) dx | (19/8) arcsin(2x − 3) − … + C | Matching a trial answer with the same root |
+| ∫ eˣ(1/x + ln x) dx | eˣ ln x + C | Working backwards from the product rule |
+| ∫ e^(−x²) dx | (√π/2) erf(x) + C | A named function, explained in the steps |
+| ∫ xˣ dx | No formula found | Suggests using limits instead |
+
+Some answers need a function with a name of its own, because no everyday function will do: erf, erfi,
+Si, Ci, Ei, li, the Fresnel integrals S and C, and Li₂. The steps say what each one means.
+
+The calculator is tested on 191 hard integrals from the MIT Integration Bee, McGill finals, Wikibooks
+and Wikipedia. They are listed in `scripts/hard-integrals.mjs`.
 
 ### Definite integrals (areas)
 You give a lower and upper bound. Bounds can be numbers, expressions like π/2, or **∞**.

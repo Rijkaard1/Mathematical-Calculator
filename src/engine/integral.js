@@ -95,11 +95,12 @@ function valueAt(F, v, bound, text, from) {
   }
   const value = approach(F, v, bound, from)
   if (!Number.isFinite(value)) return { exact: null, value, limit: true }
-  // arctan settles at ±π/2; terms that die away are dropped.
+  // arctan settles at ±π/2, erf at ±1 and so on; terms that die away are dropped.
+  const ENDS = { atan: S.mul(S.HALF, S.PI), Si: S.mul(S.HALF, S.PI), erf: S.ONE, FresnelS: S.HALF, FresnelC: S.HALF }
   const settled = S.rewrite(F, (x) => {
-    if (x.k !== 'f' || x.name !== 'atan') return undefined
+    if (x.k !== 'f' || !ENDS[x.name]) return undefined
     const y = approach(x.a, v, bound, from)
-    return Math.abs(y) === Infinity ? S.mul(S.num(Math.sign(y), 2), S.PI) : undefined
+    return Math.abs(y) === Infinity ? S.mul(S.num(Math.sign(y)), ENDS[x.name]) : undefined
   })
   const terms = settled.k === '+' ? settled.a : [settled]
   const kept = terms.filter((t) => !S.has(t, v) || !(Math.abs(approach(t, v, bound, from)) < 1e-3))
@@ -135,7 +136,9 @@ export function integral({ expr, var: rawVar, lower, upper }, mode = 'Indefinite
     x = read
     fn = (t) => S.evaluate(read, { [v]: t })
     found = solve(x, v)
-    if (found && !S.agree(S.diff(found.F, v), x, v)) found = null
+    // An area can't rest on an answer that only holds in places.
+    if (definite && found?.where?.length) found = null
+    if (found && !S.agree(S.diff(found.F, v), x, v, found.where)) found = null
   } catch {
     /* outside the step-by-step core */
   }
@@ -175,15 +178,17 @@ export function integral({ expr, var: rawVar, lower, upper }, mode = 'Indefinite
     if (!shown) {
       return {
         given,
-        steps: [step('No simple answer', 'No combination of powers, trig, logs and exponentials differentiates to this function. You can still find the area between two limits: choose Definite and the calculator will work it out as a decimal.')],
-        result: '\\text{No elementary antiderivative}',
+        steps: [step('No formula found', 'The calculator tried every method it knows. Some functions, such as x to the power x, have no formula at all; this may be one of them. You can still find the area between two limits: choose Definite and it will be worked out as a decimal.')],
+        result: '\\text{No formula found}',
         graph: others.length ? undefined : { curves, v },
       }
     }
     check()
     steps.push(step('Add the constant', 'Any constant disappears when you differentiate, so the full answer includes + C.', `${shown} + C`))
     if (F) curves.push({ f: (t) => S.evaluate(F, { [v]: t }), label: 'F', second: true })
-    return { given, steps, result: `${shown} + C`, graph: others.length ? undefined : { curves, v } }
+    const where = (found?.where ?? []).filter((w) => S.has(w, v))
+    const note = where.length ? `\\qquad \\text{where } ${where.map((w) => `${tex(w)} > 0`).join(',\\; ')}` : ''
+    return { given, steps, result: `${shown} + C ${note}`.trim(), graph: others.length ? undefined : { curves, v } }
   }
 
   // ───────────── With limits ─────────────
@@ -271,9 +276,7 @@ export function integral({ expr, var: rawVar, lower, upper }, mode = 'Indefinite
     const [p, q] = [run(4000), run(16000)]
     if (Number.isFinite(q) && Math.abs(p - q) < 1e-6 * Math.max(1, Math.abs(q))) {
       steps.push(step('Measure the area', 'There is no simple antiderivative to use, so the area is added up in thousands of thin strips (Simpson’s rule).'))
-      const bell = x && S.key(x) === '(e)^({(x)^(2)*-1})'.replace(/x/g, v) && a === -Infinity && b === Infinity
-      if (bell) steps.push(step('A famous result', 'This is the bell curve. Its exact area was found by squaring the integral and using polar coordinates.', '\\int_{-\\infty}^{\\infty} e^{-x^2}\\,dx = \\sqrt{\\pi}'))
-      return { given, steps, result: `${bell ? '\\sqrt{\\pi} ' : ''}\\approx ${fmt(Number(q.toPrecision(7)))}`, graph }
+      return { given, steps, result: `\\approx ${fmt(Number(q.toPrecision(7)))}`, graph }
     }
     throw new MathError('This integral runs to infinity and no value could be found for it.')
   }

@@ -1,6 +1,8 @@
 // Finds antiderivatives the way they are taught, recording each step.
 // solve(f, v) returns { F, steps, easy } or null when no method here applies.
 import * as S from './sym.js'
+import * as R from './ratfun.js'
+import * as M from './methods.js'
 
 const { tex, texIn, has, key, isNum, num, add, sub, mul, div, pow, neg, fn, sym, ONE, TWO, MINUS, HALF } = S
 
@@ -84,6 +86,9 @@ function standard(f, v) {
         const u = f.b.a
         const pick = { 'sec2': fn('tan', u), 'csc2': neg(fn('cot', u)), 'cos-2': fn('tan', u), 'sin-2': neg(fn('cot', u)), 'cosh-2': fn('tanh', u) }[`${f.b.name}${tex(f.e)}`]
         if (m && pick) return out(div(pick, m.a), 'This is the derivative of a standard function, read backwards.' + (isNum(m.a, 1) ? '' : inside(m)))
+        if (m && f.b.name === 'sinh' && isNum(f.e, -2)) return out(neg(div(div(fn('cosh', u), fn('sinh', u)), m.a)), 'This is the derivative of coth with its sign changed.')
+        if (m && f.b.name === 'cosh' && isNum(f.e, -1)) return out(div(mul(TWO, fn('atan', pow(S.E, u))), m.a), 'This is the standard integral of sech.')
+        if (m && f.b.name === 'sinh' && isNum(f.e, -1)) return out(div(fn('log', fn('abs', fn('tanh', mul(HALF, u)))), m.a), 'This is the standard integral of csch.')
         const flip = { cos: 'sec', sin: 'csc' }[f.b.name]
         if (m && isNum(f.e, -1) && flip) return out(div(STANDARD[flip][0](u), m.a), `1 over ${f.b.name} is ${flip}, which has a standard integral.`)
       }
@@ -122,26 +127,83 @@ function standard(f, v) {
 
 // ───────────── The search ─────────────
 
+/**
+ * Find ∫ f dv. The everyday methods are tried first, on f and on simpler ways of
+ * writing it; only then answers that need a named function such as erf.
+ * `where` lists parts that the answer takes to be positive.
+ */
 export function solve(f, v) {
-  return attempt(f, v, { depth: 0, budget: { left: 4000 }, failed: new Map(), parts: 0, path: [] })
+  const ways = [{ f, where: [] }, ...(safe(() => M.forms(f, v)) ?? [])]
+  // Short answers win; an answer that assumes something is positive has to be clearly shorter.
+  const cost = (r) => S.size(r.F) + (r.where?.length ? 6 : 0) + r.steps.length / 4
+  for (const special of [false, true]) {
+    let best = null
+    const offer = (r, way) => {
+      if (!r || !S.agree(S.diff(r.F, v), f, v, way.where)) return
+      const F = safe(() => M.neaten(r.F, v))
+      const steps = way.f === f ? r.steps.slice() : [step(way.title, way.why, `${tex(f)} = ${tex(way.f)}`), ...r.steps]
+      let out = { ...r, steps, where: way.where }
+      if (F && !S.same(F, r.F) && S.size(F) <= S.size(r.F) + 2 && S.agree(S.diff(F, v), f, v, way.where)) {
+        steps.push(step('Tidy up', 'Write it as simply as possible. Any spare number is covered by the + C.', tex(F)))
+        out = { ...out, F, easy: false }
+      }
+      if (!best || cost(out) < cost(best)) best = out
+    }
+    // Look for short solutions first, then for longer ones if there is nothing neat.
+    for (const [max, left] of [[3, 500], [6, 1000], [16, 2500]]) {
+      const fresh = () => ({ depth: 0, max, budget: { left }, failed: new Map(), parts: 0, path: [], special, reverse: { left: 5 } })
+      for (const way of ways) {
+        offer(attempt(way.f, v, fresh()), way)
+        if (best && cost(best) < 12) return best
+      }
+      if (best && cost(best) > 24) {
+        for (const rule of [M.reverse, M.trigFraction, M.tangent, M.rootOfVariable]) offer(safe(() => rule(f, v, fresh(), attempt)), ways[0])
+      }
+      if (best && cost(best) < 45) return best
+    }
+    if (best) return best
+  }
+  return null
 }
 
 function attempt(f, v, c) {
-  if (c.depth > 16 || c.budget.left-- < 0) return null
+  if (c.depth > c.max || c.budget.left-- < 0) return null
   const id = `${v}|${key(f)}`
   // Not worth another look unless there is now more room to search than last time.
   if (c.failed.has(id) && c.failed.get(id) <= c.depth) return null
   if (c.path.includes(id)) return null // going round in circles
   const next = { ...c, depth: c.depth + 1, path: [...c.path, id] }
   for (const rule of RULES) {
-    const r = safe(() => rule(f, v, next))
-    if (r) return r
+    const r = safe(() => rule(f, v, next, attempt, replace))
+    // A method that slips up is skipped, so that the next one gets its chance.
+    if (r && !safe(() => S.clash(S.diff(r.F, v), f, v))) return r
   }
   c.failed.set(id, c.depth)
   return null
 }
 
-const RULES = [constant, (f, v) => standard(f, v), constantOut, splitSum, substituteBracket, multiplyOutPowers, trigPowers, trigProducts, rational, substituteInner, byParts, substituteLinear, rootOfSquares, squareOverRoot, repeatedSquare, multiplyOut]
+function special(f, v, c) {
+  return c.special ? (M.namedFunction(f, v) ?? M.lowerPower(f, v, c, attempt) ?? M.bellPower(f, v, c, attempt) ?? M.squaredWave(f, v, c, attempt)) : null
+}
+
+function splitTanh(f, v, c) {
+  if (f.k !== '^' || f.b.k !== 'f' || f.b.name !== 'tanh' || !S.isInt(f.e) || f.e.n < 2) return null
+  const lower = pow(f.b, num(f.e.n - 2))
+  return identity(f, sub(lower, mul(lower, pow(fn('cosh', f.b.a), num(-2)))), v, c, 'Use tanh² = 1 − 1/cosh²', '1/cosh² is useful because it is the derivative of tanh.')
+}
+
+/** Fractions inside fractions, or a common factor on top and bottom. */
+function simplifyFraction(f, v, c) {
+  const r = R.read(f, v)
+  if (!r) return null
+  const g = R.node(r, v)
+  if (S.same(g, f)) return null
+  return identity(f, g, v, c, 'Simplify the fraction', 'Write it as one fraction and cancel anything the top and bottom share.')
+}
+
+const RULES = [constant, (f, v) => standard(f, v), special, constantOut, splitSum, substituteBracket, multiplyOutPowers, trigPowers, trigProducts, M.secantPowers, M.matchingAngles, rational, M.quadraticPower, (f, v, c) => substituteInner(f, v, c), rootOfSquares, M.trigFraction,
+  M.rootOfQuadratic, byParts, substituteLinear, squareOverRoot, repeatedSquare, M.rationalise, M.wholeRoot, M.rootOfVariable, M.tangent,
+  splitTanh, multiplyOut, M.reverse, M.hyperbolic, simplifyFraction]
 
 function constant(f, v) {
   if (has(f, v)) return null
@@ -210,8 +272,14 @@ function candidates(f, v) {
   for (const x of [...out.values()]) {
     if (x.k !== '^') continue
     if (key(x.b) === 'e' && !has(S.div(x.e, sym(v)), v)) out.set(key(pow(x.b, sym(v))), pow(x.b, sym(v)))
+    if (x.b.k === 's' && x.e.k === 'n' && x.e.d === 2 && x.e.n > 0) {
+      // √x·g(x³): u = x^(3/2)
+      for (const n of [3, 5]) if (x.e.n === n - 2) out.set(`half${n}`, pow(x.b, num(n, 2)))
+    }
     if (x.b.k === 's' && x.e.k === 'n' && x.e.d === 2) out.set(key(S.sqrt(x.b)), S.sqrt(x.b))
-    if (x.b.k === 's' && S.isInt(x.e) && x.e.n >= 4 && x.e.n % 2 === 0) out.set(key(pow(x.b, num(x.e.n / 2))), pow(x.b, num(x.e.n / 2)))
+    if (x.b.k === 's' && S.isInt(x.e) && x.e.n >= 4 && x.e.n <= 60) {
+      for (let d = 2; d < x.e.n; d++) if (x.e.n % d === 0) out.set(key(pow(x.b, num(d))), pow(x.b, num(d)))
+    }
   }
   // A power of sin, ln … is no use as u: the function itself does the same job.
   return [...out.values()].filter((u) => u.k !== '*' && !linear(u, v) && !(u.k === '^' && u.b.k === 'f'))
@@ -220,7 +288,23 @@ function candidates(f, v) {
 /** Rewrite q in terms of U = u(v); null if some v is left over. */
 function replace(q, u, v, U) {
   const same = (x) => {
+    // e^(A + B) = e^A · e^B, and either part may involve u
+    if (x.k === '^' && key(x.b) === 'e' && x.e.k === '+' && u.k === '^' && key(u.b) === 'e' && !S.same(x, u)) {
+      const inside = replace(x.e, u, v, U)
+      if (inside && !has(inside, v)) return pow(S.E, inside)
+      const [cu, ru] = S.coef(u.e)
+      let k = num(0)
+      const others = x.e.a.filter((t) => {
+        const [ct, rt] = S.coef(t)
+        if (!S.same(rt, ru) || S.nDiv(ct, cu).d !== 1) return true
+        k = S.nAdd(k, S.nDiv(ct, cu))
+        return false
+      })
+      if (k.n) return mul(pow(U, k), pow(S.E, S.rewrite(add(...others), same)))
+    }
     if (key(x) === key(u)) return U
+    // vⁿ from u = v^(m/2)
+    if (u.k === '^' && u.b.k === 's' && u.e.k === 'n' && u.e.n > 1 && u.e.d === 2 && x.k === '^' && S.same(x.b, u.b) && x.e.k === 'n' && S.nDiv(x.e, u.e).d === 1) return pow(U, S.nDiv(x.e, u.e))
     if (u.k === '^' && u.e.k === 'n' && u.e.n === 1 && key(x) === key(u.b)) return pow(U, num(u.e.d)) // x = (√x)²
     if (u.k === '^' && x.k === '^' && S.same(x.b, u.b)) {
       const [ce, re] = S.coef(x.e)
@@ -263,7 +347,11 @@ function trySubstitution(f, u, v, c, why) {
   const du = S.diff(u, v)
   const flat = (x) => (x.k === '*' ? mul(...x.a.map(S.factorOut)) : S.factorOut(x))
   const q = mul(flat(f), pow(flat(du), MINUS))
-  const g = replace(q, u, v, U)
+  let g = replace(q, u, v, U)
+  if (!g && /sin|cos|tan|sec|csc|cot/.test(key(q))) {
+    const partly = S.rewrite(q, (x) => (S.same(x, u) ? U : undefined))
+    g = replace(M.toSinCos(partly), M.toSinCos(u), v, U)
+  }
   if (!g || S.size(g) > S.size(f) + 6) return null
   const r = attempt(g, name, c)
   if (!r) return null
@@ -477,12 +565,21 @@ function rational(f, v, c) {
   }
 
   const { lead, factors } = S.factorPoly(Q)
-  if (factors.some((x) => S.deg(x.p) > 2)) return null
+  if (factors.some((x) => S.deg(x.p) > 2 && !(S.deg(x.p) === 4 && x.m === 1))) return null
+  if (factors.length === 1 && S.deg(factors[0].p) === 4) return M.quartic(f, v)
   if (factors.length === 1 && S.deg(factors[0].p) === 1 && factors[0].m === 1) return null
 
   if (factors.length === 1 && S.deg(factors[0].p) === 2) {
-    if (factors[0].m > 1) return null
+    if (factors[0].m > 1) {
+      const g = div(S.fromPoly(P, v), S.factoredNode({ lead, factors }, v))
+      return S.same(g, f) ? null : identity(f, g, v, c, 'Factor the bottom', 'It is a perfect power.', `${tex(f)} = ${tex(g)}`)
+    }
     return quadraticBottom(f, P, Q, v, c)
+  }
+  const shared = S.polyGcd(P, Q)
+  if (shared.length > 1) {
+    const g = div(S.fromPoly(S.polyDivide(P, shared)[0], v), S.fromPoly(S.polyDivide(Q, shared)[0], v))
+    return identity(f, g, v, c, 'Cancel the common factor', 'The top and bottom share a factor.', `${tex(f)} = ${tex(g)}`)
   }
   if (factors.length === 1 && S.deg(P) === 0) {
     const g = mul(P[0], pow(lead, MINUS), pow(S.fromPoly(factors[0].p, v), num(-factors[0].m)))
@@ -499,11 +596,11 @@ function rational(f, v, c) {
   const columns = pieces.map(({ p, i, j }) => {
     let col = [lead]
     for (const o of factors) for (let t = 0; t < o.m - (o.p === p ? i : 0); t++) col = S.polyMul(col, o.p)
-    return S.polyMul(col, j ? [num(0), ONE] : [ONE])
+    return S.polyMul(col, [...Array(j).fill(num(0)), ONE])
   })
   const values = linearSystem(columns, P, N)
   if (!values) return null
-  const LETTERS = 'ABCDEFGH'
+  const LETTERS = 'ABCDEFGHJK'
   const slots = []
   pieces.forEach((q, k) => {
     const old = slots.at(-1)
@@ -511,13 +608,13 @@ function rational(f, v, c) {
     else slots.push({ p: q.p, i: q.i, parts: [[k, q.j]] })
   })
   const bottomTex = (s) => tex(pow(S.fromPoly(s.p, v), num(s.i)))
-  const guess = slots.map((s) => `\\frac{${s.parts.map(([k, j]) => `${LETTERS[k]}${j ? v : ''}`).join(' + ')}}{${bottomTex(s)}}`).join(' + ')
+  const guess = slots.map((s) => `\\frac{${s.parts.map(([k, j]) => `${LETTERS[k]}${j ? (j > 1 ? `${v}^{${j}}` : v) : ''}`).join(' + ')}}{${bottomTex(s)}}`).join(' + ')
   const cleared = slots.map((s) => {
     const others = mul(...factors.map((o) => pow(S.fromPoly(o.p, v), num(o.m - (o.p === s.p ? s.i : 0)))), lead)
-    const top = s.parts.map(([k, j]) => `${LETTERS[k]}${j ? v : ''}`).join(' + ')
+    const top = s.parts.map(([k, j]) => `${LETTERS[k]}${j ? (j > 1 ? `${v}^{${j}}` : v) : ''}`).join(' + ')
     return `${s.parts.length > 1 ? `\\left(${top}\\right)` : top}${isNum(others, 1) ? '' : `${texIn(others)}`}`
   }).join(' + ')
-  const g = add(...slots.map((s) => div(add(...s.parts.map(([k, j]) => mul(values[k], j ? sym(v) : ONE))), pow(S.fromPoly(s.p, v), num(s.i)))))
+  const g = add(...slots.map((s) => div(add(...s.parts.map(([k, j]) => mul(values[k], pow(sym(v), num(j))))), pow(S.fromPoly(s.p, v), num(s.i)))))
   if (S.same(g, f)) return null
   const a = attempt(g, v, c)
   if (!a) return null
@@ -605,7 +702,7 @@ function quadraticBottom(f, P, Q, v, c) {
 
 // ───────────── Integration by parts ─────────────
 
-const INVERSE = ['log', 'log10', 'asin', 'acos', 'atan']
+const INVERSE = ['log', 'log10', 'asin', 'acos', 'atan', 'asinh', 'acosh', 'atanh']
 
 function byParts(f, v, c) {
   if (c.parts > 12) return null
@@ -627,7 +724,7 @@ function byParts(f, v, c) {
     const poly = fs.filter(isPoly)
     if (!poly.length || poly.length === fs.length) return null
     const others = fs.filter((x) => !isPoly(x))
-    if (!others.every(isWave) && others.length !== 1) return null
+    if (!others.every(isWave) && others.length > 2) return null
     u = mul(...poly)
     if (u.k === '*' || poly.length > 1) u = S.expand(u)
     why = 'This is a product, so use integration by parts. Make the polynomial the first part, because it gets simpler each time you differentiate it.'
@@ -638,6 +735,10 @@ function byParts(f, v, c) {
   const du = S.tidy(S.diff(u, v))
   const rest0 = mul(V.F, du)
   let rest = S.tidy(rest0)
+  if (/tan|sec|csc|cot/.test(key(rest))) {
+    const plain = M.toSinCos(rest)
+    if (S.size(plain) < S.size(rest)) rest = plain
+  }
   if (rest.k === '*' && isPoly(rest)) rest = S.expand(rest)
   if (S.size(rest) > S.size(f) + 14) return null
   // The constant in front of the new integral stays outside.

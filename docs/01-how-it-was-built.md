@@ -64,9 +64,13 @@ Mathematical-Calculator/
 │       ├── arithmetic.js
 │       ├── algebra.js
 │       ├── derivative.js
-│       ├── antiderivative.js ← the integration methods
+│       ├── antiderivative.js ← the usual integration methods, and the search
+│       ├── methods.js      ← methods for harder integrals
+│       ├── ratfun.js       ← fractions of polynomials
+│       ├── special.js      ← erf, Si, Ci, Ei, Fresnel and Li₂ as numbers
 │       ├── integral.js     ← the Integrals page: limits, checks, areas
 │       └── limit.js
+├── scripts/hard-integrals.mjs ← 191 hard integrals and where they came from
 ├── scripts/engine-check.mjs ← a test script that runs many example problems
 └── .github/workflows/deploy.yml ← automatic publishing to GitHub Pages
 ```
@@ -161,8 +165,14 @@ more steps than a small one.
 5. long division and partial fractions
 6. integration by parts, as many times as needed, including the kind that comes back to itself
 7. trig substitution for √(a² − x²)
+8. the harder methods in `methods.js`: half-angle and tangent substitutions, roots of quadratics,
+   clearing roots, conjugates, quartics that only factor with a root, and working backwards from
+   the product rule
+9. named functions such as erf and Si, only if nothing else works
 
-The first method that leads all the way to an answer is used. Then the answer is
+If several methods work, the shortest answer is shown.
+
+The answer is then
 **differentiated back** and compared with the original function at several points. If they
 differ, it is thrown away.
 

@@ -9,6 +9,7 @@
 //   { k: '^', b, e }        a power (division is a power of −1, √ is a power of 1/2)
 //   { k: 'f', name, a }     a function such as sin
 import { math } from './common.js'
+import * as named from './special.js'
 
 /** Thrown when an expression is outside what this core can represent. */
 export class Unsupported extends Error {}
@@ -201,13 +202,14 @@ export function pow(b, e) {
   }
   if (b.k === '^') {
     // Safe when the outer power is whole, or the inner base cannot be negative.
-    if (isInt(e) || (b.b.k === 's' && (b.b.name === 'e' || b.b.name === 'pi')) || (b.b.k === 'n' && b.b.n > 0)) {
+    if (isInt(e) || (e.k === 'n' && e.d % 2 === 1 && isInt(b.e)) || (b.b.k === 's' && (b.b.name === 'e' || b.b.name === 'pi')) || (b.b.k === 'n' && b.b.n > 0)) {
       return pow(b.b, mul(b.e, e))
     }
     return { k: '^', b, e }
   }
   if (b.k === '*') {
-    if (isInt(e)) return mul(...b.a.map((f) => pow(f, e)))
+    // Whole powers and odd roots can be shared out safely; √ cannot.
+    if (isInt(e) || (e.k === 'n' && e.d % 2 === 1)) return mul(...b.a.map((f) => pow(f, e)))
     const c = b.a[0]
     if (c.k === 'n' && c.n > 0) return mul(pow(c, e), pow(mul(...b.a.slice(1)), e))
   }
@@ -242,7 +244,7 @@ function twelfths(x) {
 }
 
 const isNegative = (x) => coef(x)[0].n < 0
-const ODD = ['sin', 'tan', 'csc', 'cot', 'asin', 'atan', 'sinh', 'tanh']
+const ODD = ['sin', 'tan', 'csc', 'cot', 'asin', 'atan', 'sinh', 'tanh', 'asinh', 'atanh', 'erf', 'erfi', 'Si', 'FresnelS', 'FresnelC']
 const EVEN = ['cos', 'sec', 'cosh', 'abs']
 
 export function fn(name, a) {
@@ -276,7 +278,7 @@ export function fn(name, a) {
     // sin(asin x) must give x back exactly for the angle to be exact.
     if (Math.abs(k - Math.round(k)) < 1e-12) return mul(num(Math.round(k), 12), PI)
   }
-  if ((name === 'sinh' || name === 'tanh') && isNum(a, 0)) return ZERO
+  if (['sinh', 'tanh', 'asinh', 'atanh', 'erf', 'erfi', 'Si', 'li', 'FresnelS', 'FresnelC', 'Li2'].includes(name) && isNum(a, 0)) return ZERO
   if (name === 'cosh' && isNum(a, 0)) return ONE
   return { k: 'f', name, a }
 }
@@ -313,7 +315,13 @@ const FNS = {
   asin: Math.asin, acos: Math.acos, atan: Math.atan,
   sinh: Math.sinh, cosh: Math.cosh, tanh: Math.tanh,
   log: Math.log, log10: Math.log10, abs: Math.abs,
+  asinh: Math.asinh, acosh: Math.acosh, atanh: Math.atanh,
+  ...named,
 }
+
+/** Functions with a name but no everyday formula. */
+export const NAMED = Object.keys(named)
+export const usesNamed = (x) => (x.k === 'f' && NAMED.includes(x.name)) || kids(x).some(usesNamed)
 
 /** The value of an expression as a number, given values for its letters. */
 export function evaluate(x, at = {}) {
@@ -331,18 +339,29 @@ export function evaluate(x, at = {}) {
 }
 
 /** Do two expressions in v agree at a spread of points? */
-export function agree(f, g, v) {
+export const agree = (f, g, v, where = []) => compare(f, g, v, where) >= 2
+
+/** True only when f and g are seen to differ at some positive v. */
+export const clash = (f, g, v) => compare(f, g, v, [sym(v)]) < 0
+
+/** How many points f and g agree at, or −1 if they differ anywhere. */
+function compare(f, g, v, where) {
   let compared = 0
+  // Numbers in the hundreds overflow at ordinary points; these only show anything close to 0 or 1.
+  const near1 = /\d{3,}/.test(key(f)) ? [0.9993, 1.0004, -1.0003, 0.0004, 0.0011] : []
   // Any other letters (as in ax² + b) are given fixed values.
   const others = Object.fromEntries([...new Set([...letters(f), ...letters(g)])].map((l, i) => [l, 1.3 + 0.7 * i]))
-  for (const p of [0.37, 0.81, 1.29, 1.93, 2.47, 3.3, 5.1, -0.53, -1.71, -2.9]) {
+  for (const p of [0.37, 0.81, 1.29, 1.93, 2.47, 3.3, 5.1, -0.53, -1.71, -2.9, 0.17, 1.13, 1.61, ...near1]) {
+    if (where.some((w) => !(evaluate(w, { ...others, [v]: p }) > 0))) continue
     const a = evaluate(f, { ...others, [v]: p })
     const b = evaluate(g, { ...others, [v]: p })
     if (!Number.isFinite(a) || !Number.isFinite(b)) continue
+    // Two values that have both sunk to 0 say nothing, unless the function really is 0.
+    if (a === 0 && b === 0 && !isNum(g, 0)) continue
     compared++
-    if (Math.abs(a - b) > 1e-6 * Math.max(1, Math.abs(a), Math.abs(b))) return false
+    if (Math.abs(a - b) > 1e-6 * Math.max(1, Math.abs(a), Math.abs(b))) return -1
   }
-  return compared >= 2
+  return compared
 }
 
 // ───────────── Reading what was typed ─────────────
@@ -380,6 +399,9 @@ function fromNode(n) {
     const name = n.fn.name ?? n.name
     const a = n.args.map(fromNode)
     if (name === 'cbrt') return pow(a[0], num(1, 3))
+    if (name === 'sech') return pow(fn('cosh', a[0]), MINUS)
+    if (name === 'csch') return pow(fn('sinh', a[0]), MINUS)
+    if (name === 'coth') return div(fn('cosh', a[0]), fn('sinh', a[0]))
     if (name === 'log' && a.length === 2) return div(fn('log', a[0]), fn('log', a[1]))
     if (a.length === 1 && (FNS[name] || name === 'sqrt' || name === 'exp')) return fn(name, a[0])
   }
@@ -536,6 +558,18 @@ export const OUTER = {
   sinh: (u) => fn('cosh', u),
   cosh: (u) => fn('sinh', u),
   tanh: (u) => pow(fn('cosh', u), num(-2)),
+  asinh: (u) => pow(add(pow(u, TWO), ONE), num(-1, 2)),
+  acosh: (u) => pow(sub(pow(u, TWO), ONE), num(-1, 2)),
+  atanh: (u) => pow(sub(ONE, pow(u, TWO)), MINUS),
+  erf: (u) => mul(TWO, pow(PI, num(-1, 2)), pow(E, neg(pow(u, TWO)))),
+  erfi: (u) => mul(TWO, pow(PI, num(-1, 2)), pow(E, pow(u, TWO))),
+  Si: (u) => div(fn('sin', u), u),
+  Ci: (u) => div(fn('cos', u), u),
+  Ei: (u) => div(pow(E, u), u),
+  li: (u) => pow(fn('log', u), MINUS),
+  FresnelS: (u) => fn('sin', mul(HALF, PI, pow(u, TWO))),
+  FresnelC: (u) => fn('cos', mul(HALF, PI, pow(u, TWO))),
+  Li2: (u) => neg(div(fn('log', sub(ONE, u)), u)),
   log: (u) => pow(u, MINUS),
   log10: (u) => div(ONE, mul(u, fn('log', num(10)))),
   abs: (u) => div(u, fn('abs', u)),
@@ -644,14 +678,44 @@ export function factorPoly(poly) {
       }
     }
     if (!root) {
-      put(p)
-      break
+      const q = deg(p) >= 4 ? quadraticFactor(p) : null
+      put(q ?? p)
+      if (!q) break
+      p = polyDivide(p, q)[0]
+      continue
     }
     const f = [num(-root.n), num(root.d)]
     put(f)
     p = polyDivide(p, f)[0]
   }
   return { lead, factors }
+}
+
+/** A factor ax² + bx + c with whole coefficients, if there is one. */
+function quadraticFactor(p) {
+  const at1 = p.reduce((s, c) => s + c.n, 0)
+  for (const a of divisors(p.at(-1).n)) {
+    for (const c of divisors(p[0].n).flatMap((d) => [d, -d])) {
+      for (const d of divisors(at1).flatMap((t) => [t, -t])) {
+        const q = [num(c), num(d - a - c), num(a)]
+        if (!polyDivide(p, q)[1].length) return q
+      }
+    }
+  }
+  return null
+}
+
+/** Greatest common divisor, with whole coefficients and no common number. */
+export function polyGcd(p, q) {
+  const plain = (r) => {
+    if (!r.length) return r
+    const l = r.reduce((m, c) => (m * c.d) / gcd(m, c.d), 1)
+    const g = r.reduce((m, c) => gcd(m, (c.n * l) / c.d), 0)
+    return r.map((c) => nMul(c, num(l, r.at(-1).n < 0 ? -g : g)))
+  }
+  let [a, b] = [plain(p), plain(q)]
+  while (b.length) [a, b] = [b, plain(polyDivide(a, b)[1])]
+  return a
 }
 
 export const factoredNode = ({ lead, factors }, v) => mul(lead, ...factors.map((f) => pow(fromPoly(f.p, v), num(f.m))))
@@ -661,6 +725,9 @@ export const factoredNode = ({ lead, factors }, v) => mul(lead, ...factors.map((
 const NAMES = {
   log: '\\ln', log10: '\\log_{10}', asin: '\\arcsin', acos: '\\arccos', atan: '\\arctan',
   sec: '\\sec', csc: '\\csc', cot: '\\cot',
+  asinh: '\\operatorname{arsinh}', acosh: '\\operatorname{arcosh}', atanh: '\\operatorname{artanh}',
+  FresnelS: 'S', FresnelC: 'C', Li2: '\\operatorname{Li}_2',
+  ...Object.fromEntries(['erf', 'erfi', 'Si', 'Ci', 'Ei', 'li'].map((n) => [n, `\\operatorname{${n}}`])),
 }
 
 const paren = (t) => `\\left(${t}\\right)`
@@ -677,8 +744,8 @@ function fnTex(x, power = '') {
   const head = `${NAMES[x.name] ?? `\\${x.name}`}${power}`
   const a = x.a
   if (a.k === 'f' && a.name === 'abs') return `${head}${tex(a)}`
-  const plain = a.k === 's' || (a.k === '*' && a.a.length === 2 && isInt(a.a[0]) && a.a[0].n > 0 && a.a[1].k === 's')
-  return plain ? `${head} ${tex(a)}` : `${head}${paren(tex(a))}`
+  const plain = a.k === 's' || x.name.startsWith('log') === false && (a.k === '*' && a.a.length === 2 && isInt(a.a[0]) && a.a[0].n > 0 && a.a[1].k === 's')
+  return plain && !NAMED.includes(x.name) ? `${head} ${tex(a)}` : `${head}${paren(tex(a))}`
 }
 
 function powTex(b, e) {
