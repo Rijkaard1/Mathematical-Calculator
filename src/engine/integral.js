@@ -1,211 +1,308 @@
-// Liber IV — integration (quadratures), indefinite and definite.
+// The Integrals page: antiderivatives with working, then the limits if there are any.
 import nerdamer from 'nerdamer'
 import {
-  math, normalize, cleanVar, tex, writtenTex, parse, hasVar, numericFn, evalNumber, valueOf, fmt,
-  sameFunction, unevaluated, ReckoningError,
+  normalize, cleanVar, tex as libTex, writtenTex, parse, numericFn, evalNumber, valueOf, fmt,
+  sameFunction, unevaluated, libDiff, otherLetters, MathError,
 } from './common.js'
-import { diff, tidy, str } from './derivative.js'
+import * as S from './sym.js'
+import { solve } from './antiderivative.js'
 
-const strip = (n) => (n.isParenthesisNode ? strip(n.content) : n)
-const I = (t, v) => `\\int ${t}\\,d${v}`
+const { tex } = S
+const step = (title, why, ...lines) => ({ title, why, tex: lines })
 
-/** The integrand as written, bracketed when it is a sum. */
+/** The integrand as typed, bracketed when it is a sum. */
 function integrandTex(src) {
   const t = writtenTex(src)
-  try {
-    const n = strip(math.parse(src))
-    if (n.isOperatorNode && (n.fn === 'add' || n.fn === 'subtract')) return `\\left(${t}\\right)`
-  } catch {
-    /* as written */
+  let depth = 0
+  for (const ch of src) {
+    if (ch === '(') depth++
+    else if (ch === ')') depth--
+    else if (depth === 0 && /[+-]/.test(ch) && src.trim()[0] !== ch) return /\^\s*-|[*/]\s*-/.test(src) ? t : `\\left(${t}\\right)`
   }
   return t
 }
 
-function isPolynomial(node, v) {
+/** The library's antiderivative, kept only if differentiating it gives the integrand back. */
+function libraryAnswer(f, v) {
   try {
-    return nerdamer(`deg(${str(node)}, ${v})`).toString() !== '' && !/sin|cos|tan|log|e\^|exp|sqrt/.test(str(node))
-  } catch {
-    return false
-  }
-}
-
-/** Name the method that governs the outermost form, where it can be told with confidence. */
-function explain(node, v) {
-  const n = strip(node)
-  const s = str(n)
-  const T = (x) => tex(str(x))
-  if (n.isOperatorNode && (n.fn === 'add' || n.fn === 'subtract') && n.args.length === 2) {
-    const op = n.fn === 'add' ? '+' : '-'
-    return [{ note: 'The integral of a sum is the sum of the integrals', tex: `${I(T(n.args[0]), v)} ${op} ${I(`\\left(${T(n.args[1])}\\right)`, v)}` }]
-  }
-  if (n.isOperatorNode && n.fn === 'multiply') {
-    const [a, b] = n.args.map(strip)
-    const ca = !hasVar(str(a), v)
-    const cb = !hasVar(str(b), v)
-    if (ca || cb) {
-      const [c, u] = ca ? [a, b] : [b, a]
-      return [{ note: 'A constant factor is brought before the sign of integration', tex: `${T(c)} ${I(T(u), v)}` }]
-    }
-    const transcendental = (x) => /sin|cos|log|exp|e \^|\be\b/.test(str(x))
-    if ((isPolynomial(a, v) && transcendental(b)) || (isPolynomial(b, v) && transcendental(a))) {
-      return [{ note: 'A polynomial multiplying a transcendental quantity: by integration in parts', tex: `\\int u\\,dv = uv - \\int v\\,du` }]
-    }
-  }
-  if (n.isOperatorNode && n.fn === 'pow' && n.args[0].isSymbolNode && n.args[0].name === v && !hasVar(str(n.args[1]), v)) {
-    const e = str(n.args[1])
-    if (valueOf(e) === -1) return [{ note: 'The reciprocal of the variable integrateth to the logarithm', tex: `${I(`${v}^{-1}`, v)} = \\ln|${v}| + C` }]
-    return [{ note: 'By the rule of powers', tex: `${I(`${v}^{n}`, v)} = \\dfrac{${v}^{n+1}}{n+1} + C, \\quad n = ${tex(e)}` }]
-  }
-  if (n.isOperatorNode && n.fn === 'divide' && !hasVar(str(n.args[1]), v)) {
-    return [{ note: 'A constant divisor is brought before the sign of integration', tex: `\\dfrac{1}{${T(n.args[1])}} ${I(T(n.args[0]), v)}` }]
-  }
-  if (n.isFunctionNode && strip(n.args[0])?.isSymbolNode && strip(n.args[0]).name === v) {
-    return [{ note: 'From the table of quadratures' }]
-  }
-  if (!hasVar(s, v)) return [{ note: 'The integrand being constant, it is multiplied by the variable' }]
-  return []
-}
-
-function antiderivative(f, v) {
-  let F
-  try {
-    F = nerdamer.integrate(f, v).toString()
+    const F = nerdamer.integrate(f, v).toString()
+    if (/erf|Si|Ci|Ei|Li|fresnel|gamma/.test(F)) return null // not an everyday function
+    return unevaluated(F, 'integrate') || !sameFunction(libDiff(F, v), f, v) ? null : F
   } catch {
     return null
   }
-  if (unevaluated(F, 'integrate')) return null
-  // Prove it: differentiating F must give back f.
-  try {
-    if (!sameFunction(diff(F, v), f, v)) return null
-  } catch {
-    return null
-  }
-  return F
 }
 
-/** Composite Simpson's rule on [a, b]; returns NaN if the integrand misbehaves. */
+/** (x² + 1)/2 and x²/2 differ by a constant, so the shorter one will do. */
+function dropSpareNumber(F, v) {
+  if (F.k !== '+') return F
+  let changed = false
+  const terms = F.a.map((t) => {
+    const p = S.has(t, v) && t.k === '*' && t.a.some((f) => f.k === '+') ? S.toPoly(t, v) : null
+    if (!p || p[0].n === 0) return t
+    changed = true
+    return S.fromPoly([S.ZERO, ...p.slice(1)], v)
+  })
+  return changed ? S.add(...terms) : F
+}
+
+/** Composite Simpson's rule on [a, b]. */
 function simpson(f, a, b, n = 2000) {
   const h = (b - a) / n
   let s = f(a) + f(b)
   for (let i = 1; i < n; i++) s += (i % 2 ? 4 : 2) * f(a + i * h)
-  const r = (s * h) / 3
-  return Number.isFinite(r) ? r : NaN
+  return (s * h) / 3
 }
 
-/** Midpoint rule: never touches the ends, so it serves when an end is singular (e.g. 1/√x at 0). */
-function midpoint(f, a, b, n = 200000) {
-  const h = (b - a) / n
+/** Simpson's rule after a change of variable that flattens the ends, for functions that blow up there. */
+function gentle(f, a, b) {
+  const m = (a + b) / 2
+  const r = (b - a) / 2
+  // x = m + r·tanh(π/2·sinh t): double-exponential quadrature
+  const h = 1 / 64
   let s = 0
-  for (let i = 0; i < n; i++) s += f(a + (i + 0.5) * h)
-  const r = s * h
-  return Number.isFinite(r) ? r : NaN
+  for (let k = -256; k <= 256; k++) {
+    const t = k * h
+    const q = (Math.PI / 2) * Math.sinh(t)
+    const x = m + r * Math.tanh(q)
+    if (x <= a || x >= b) continue
+    const y = f(x)
+    if (Number.isFinite(y)) s += (y * (Math.PI / 2) * Math.cosh(t)) / Math.cosh(q) ** 2
+  }
+  return s * r * h
 }
 
-/** Strings like 10533759911871435867/25000000000000000000 are decimals in disguise. */
-const huge = (s) => /\d{13,}/.test(String(s))
+/** Where F settles as v runs to a point it cannot be evaluated at. */
+function approach(F, v, at, from) {
+  const g = (x) => S.evaluate(F, { [v]: x })
+  const xs = Number.isFinite(at) ? [4, 6, 8, 10].map((k) => at + from * 10 ** -k) : [2, 4, 6, 8].map((k) => Math.sign(at) * 10 ** k)
+  const ys = xs.map(g)
+  const [p, q, r] = ys.slice(-3)
+  if (ys.some(Number.isNaN)) return NaN
+  if (Math.abs(r - q) < 1e-4 * Math.max(1, Math.abs(r)) && Math.abs(r - q) <= Math.abs(q - p) + 1e-9) return r
+  return Math.abs(r) > Math.abs(q) ? Math.sign(r) * Infinity : NaN
+}
 
-function boundaryValue(F, v, bound) {
-  const b = normalize(bound)
-  if (/^-?Infinity$/.test(b)) {
-    const r = nerdamer(`limit(${F}, ${v}, ${b})`).toString()
-    if (unevaluated(r, 'limit')) throw new ReckoningError('The value of the antiderivative at infinity could not be found.')
-    return r
+/** An exact limit of F, found term by term; falls back to a decimal. */
+function valueAt(F, v, bound, text, from) {
+  if (Number.isFinite(bound)) {
+    try {
+      const exact = S.subst(F, v, S.fromText(text))
+      if (Number.isFinite(S.evaluate(exact))) return { exact, value: S.evaluate(exact) }
+    } catch {
+      /* F is not defined at the end itself: approach it */
+    }
   }
-  return nerdamer(F, { [v]: `(${b})` }).toString()
+  const value = approach(F, v, bound, from)
+  if (!Number.isFinite(value)) return { exact: null, value, limit: true }
+  // arctan settles at ±π/2; terms that die away are dropped.
+  const settled = S.rewrite(F, (x) => {
+    if (x.k !== 'f' || x.name !== 'atan') return undefined
+    const y = approach(x.a, v, bound, from)
+    return Math.abs(y) === Infinity ? S.mul(S.num(Math.sign(y), 2), S.PI) : undefined
+  })
+  const terms = settled.k === '+' ? settled.a : [settled]
+  const kept = terms.filter((t) => !S.has(t, v) || !(Math.abs(approach(t, v, bound, from)) < 1e-3))
+  let exact = S.add(S.ZERO, ...kept)
+  if (S.has(exact, v)) {
+    try {
+      const there = Number.isFinite(bound) ? S.subst(exact, v, S.fromText(text)) : null
+      exact = there && Number.isFinite(S.evaluate(there)) ? there : null
+    } catch {
+      exact = null
+    }
+    if (!exact && Math.abs(value) < 1e-6) exact = S.ZERO
+  }
+  if (exact && Math.abs(S.evaluate(exact) - value) > 1e-2 * Math.max(1, Math.abs(value))) exact = null
+  return { exact, value: exact ? S.evaluate(exact) : value, limit: true }
 }
 
 export function integral({ expr, var: rawVar, lower, upper }, mode = 'Indefinite') {
   const v = cleanVar(rawVar)
   const src = normalize(expr)
-  if (!src) throw new ReckoningError('The slate is empty; inscribe an integrand first.')
-  if (src.includes('=')) throw new ReckoningError('Inscribe an integrand, not an equation.')
-  const f = parse(src).toString()
+  if (!src) throw new MathError('Type a function first, for example x · e^x.')
+  if (src.includes('=')) throw new MathError('Type just the function, without an equals sign.')
+  const libF = parse(src).toString()
+  let fn = numericFn(src, v)
+  const definite = mode === 'Definite'
+  const others = otherLetters(src, v)
+  if (definite && others.length) throw new MathError(`An area needs numbers, but this has the letter “${others[0]}”. Put a number in its place, or choose Indefinite.`)
 
-  let node = null
+  let x = null
+  let found = null
   try {
-    node = math.parse(src)
+    const read = S.fromText(src)
+    x = read
+    fn = (t) => S.evaluate(read, { [v]: t })
+    found = solve(x, v)
+    if (found && !S.agree(S.diff(found.F, v), x, v)) found = null
   } catch {
-    /* no rule description */
+    /* outside the step-by-step core */
   }
-  const steps = node ? explain(node, v) : []
-  const F = antiderivative(f, v)
+  let steps = found ? found.steps.slice() : []
+  let F = found?.F ?? null
+  let shown = F && tex(F)
 
-  if (mode === 'Indefinite') {
-    const given = I(integrandTex(src), v)
-    if (!F) {
-      steps.push({ note: 'No antiderivative in finite terms of the common functions is known for this integrand' })
-      return { given, steps, result: '\\text{No elementary antiderivative}' }
+  if (F) {
+    const spare = dropSpareNumber(F, v)
+    const neat = S.tidy(spare)
+    if (!S.same(spare, F) || (tex(neat) !== shown && tex(neat).length < shown.length)) {
+      const dropped = !S.same(spare, F)
+      F = tex(neat).length < tex(spare).length ? neat : spare
+      shown = tex(F)
+      steps.push(step('Tidy up', dropped ? 'Multiply out and drop any spare number on its own. The + C at the end covers it.' : 'Take out what the terms have in common.', `${S.has(F, v) ? `F(${v}) = ` : ''}${shown}`))
     }
-    steps.push({ note: 'The antiderivative is found', tex: `F(${v}) = ${tex(F)}` })
-    steps.push({ note: 'Proof: differentiating F returneth the integrand', tex: `F'(${v}) = ${tex(f)}` })
-    return { given, steps, result: `${tex(F)} + C` }
+  } else {
+    const L = libraryAnswer(libF, v)
+    if (L) {
+      shown = libTex(L)
+      steps = [step('Look it up', 'This one needs a method beyond the step-by-step rules here, so only the finished antiderivative is shown. It has been checked by differentiating.', `F(${v}) = ${shown}`)]
+      try {
+        F = S.fromText(L)
+      } catch {
+        F = null
+      }
+    }
   }
 
-  // Definite
-  if (String(lower ?? '').trim() === '' || String(upper ?? '').trim() === '') {
-    throw new ReckoningError('Both bounds of the definite integral must be given.')
+  const check = () => {
+    if (shown) steps.push(step('Check it', 'Differentiate your answer. You should get back the function you started with.', `\\frac{d}{d${v}}\\left[${shown}\\right] = ${x ? tex(x) : writtenTex(src)}`))
   }
+
+  if (!definite) {
+    const given = `\\int ${integrandTex(src)}\\,d${v}`
+    const curves = [{ f: fn, label: 'f' }]
+    if (!shown) {
+      return {
+        given,
+        steps: [step('No simple answer', 'No combination of powers, trig, logs and exponentials differentiates to this function. You can still find the area between two limits: choose Definite and the calculator will work it out as a decimal.')],
+        result: '\\text{No elementary antiderivative}',
+        graph: others.length ? undefined : { curves, v },
+      }
+    }
+    check()
+    steps.push(step('Add the constant', 'Any constant disappears when you differentiate, so the full answer includes + C.', `${shown} + C`))
+    if (F) curves.push({ f: (t) => S.evaluate(F, { [v]: t }), label: 'F', second: true })
+    return { given, steps, result: `${shown} + C`, graph: others.length ? undefined : { curves, v } }
+  }
+
+  // ───────────── With limits ─────────────
+  if (String(lower ?? '').trim() === '' || String(upper ?? '').trim() === '') throw new MathError('Fill in both limits, from and to.')
   const a = evalNumber(lower)
   const b = evalNumber(upper)
-  const given = `\\int_{${tex(normalize(lower))}}^{${tex(normalize(upper))}} ${integrandTex(src)}\\,d${v}`
-  const fn = numericFn(src, v)
+  const lo = normalize(lower)
+  const hi = normalize(upper)
+  const loTex = boundTex(lo)
+  const hiTex = boundTex(hi)
+  const given = `\\int_{${loTex}}^{${hiTex}} ${integrandTex(src)}\\,d${v}`
+  const graph = { curves: [{ f: fn, label: 'f' }], v, shade: [a, b] }
   const finite = Number.isFinite(a) && Number.isFinite(b)
-  const endSingular = finite && (!Number.isFinite(fn(a)) || !Number.isFinite(fn(b)))
-  // A pole strictly inside the interval makes the integral improper.
-  let interiorPole = false
-  if (finite) {
-    for (let i = 1; i < 4000 && !interiorPole; i++) {
-      if (!Number.isFinite(fn(a + ((b - a) * i) / 4000))) interiorPole = true
+  if (a === b) return { given, steps: [step('Look at the limits', 'Both limits are the same, so there is no width and no area.')], result: '0', graph }
+
+  const forward = b > a ? 1 : -1
+  // Look for a point between the limits where the function blows up.
+  let hole = null
+  const p0 = Number.isFinite(a) ? a : Number.isFinite(b) ? b - forward * 50 : -50
+  const p1 = Number.isFinite(b) ? b : Number.isFinite(a) ? a + forward * 50 : 50
+  for (let i = 1; i < 4000 && hole === null; i++) {
+    const t = p0 + ((p1 - p0) * i) / 4000
+    if (!Number.isFinite(fn(t)) && !Number.isFinite(fn(t + 1e-7)) && !Number.isFinite(fn(t - 1e-7))) {
+      throw new MathError(`This function has no real value for some ${v} between the limits, so the area can’t be found.`)
+    }
+    const next = p0 + ((p1 - p0) * (i + 1)) / 4000
+    const [y, z] = [fn(t), fn(next)]
+    if (!Number.isFinite(y)) hole = t
+    else if (i < 3999 && y * z < 0 && Math.min(Math.abs(y), Math.abs(z)) > 50) hole = pole(fn, t, next)
+  }
+  if (hole !== null && Math.abs(fn(hole + 1e-6)) < 1e4 && Math.abs(fn(hole - 1e-6)) < 1e4) hole = null
+  if (hole !== null) {
+    const at = Number(hole.toPrecision(6))
+    // Does the area near the blow-up settle? Only if F stays finite there.
+    const near = F ? [approach(F, v, at, -1), approach(F, v, at, 1)] : [Infinity]
+    if (near.some((y) => !Number.isFinite(y))) {
+      steps.push(step('Look for trouble between the limits', `The function shoots off to infinity at ${v} = ${fmt(at)}, which is between the limits. The area there never settles on a number.`))
+      return { given, steps, result: '\\text{Diverges: there is no finite area}', graph }
     }
   }
-  const numeric = !finite || interiorPole ? NaN : endSingular ? midpoint(fn, a, b) : simpson(fn, a, b)
 
-  if (F && !interiorPole) {
-    try {
-      const Fb = boundaryValue(F, v, upper)
-      const Fa = boundaryValue(F, v, lower)
-      const exact = tidy(nerdamer(`(${Fb})-(${Fa})`).toString())
-      const value = valueOf(exact)
-      // Quadrature is coarse beside an end singularity, so the tolerance widens there.
-      const tol = endSingular ? 2e-2 : 1e-5
-      const agrees = !finite || (Number.isFinite(numeric) && Math.abs(value - numeric) < tol * Math.max(1, Math.abs(value)))
-      if (Number.isFinite(value) && agrees) {
-        const lo = tex(normalize(lower))
-        const hi = tex(normalize(upper))
-        steps.push({ note: 'The antiderivative is found', tex: `F(${v}) = ${tex(F)}` })
-        if (huge(Fb) || huge(Fa) || huge(exact)) {
-          steps.push({
-            note: 'By the fundamental theorem, the value is the difference of F at the bounds',
-            tex: `\\Big[F(${v})\\Big]_{${lo}}^{${hi}} = F\\!\\left(${hi}\\right) - F\\!\\left(${lo}\\right)`,
-          })
-          return { given, steps, result: `\\approx ${fmt(value)}` }
-        }
-        steps.push({
-          note: 'By the fundamental theorem, the value is the difference of F at the bounds',
-          tex: `\\Big[F(${v})\\Big]_{${lo}}^{${hi}} = \\left(${tex(Fb)}\\right) - \\left(${tex(Fa)}\\right)`,
-        })
-        const approx = /^-?\d+$/.test(exact) ? '' : ` \\approx ${fmt(value)}`
-        return { given, steps, result: `${tex(exact)}${approx}` }
+  const endsOpen = finite && (!Number.isFinite(fn(a)) || !Number.isFinite(fn(b)))
+  const numeric = finite ? (endsOpen || hole !== null ? NaN : simpson(fn, a, b)) : NaN
+  const soft = finite && endsOpen ? forward * gentle(fn, Math.min(a, b), Math.max(a, b)) : numeric
+
+  if (F) {
+    const top = valueAt(F, v, b, hi, -forward)
+    const bottom = valueAt(F, v, a, lo, forward)
+    if ([top, bottom].some((e) => Math.abs(e.value) === Infinity)) {
+      const [which, end] = Math.abs(top.value) === Infinity ? [top, hiTex] : [bottom, loTex]
+      steps.push(step('Put in the limits', 'One end can’t be put in directly, so see what F does as you get close to it.', `\\lim_{${v} \\to ${end}} F(${v}) = ${which.value > 0 ? '' : '-'}\\infty`))
+      return { given, steps, result: '\\text{Diverges: there is no finite area}', graph }
+    }
+    if (Number.isFinite(top.value) && Number.isFinite(bottom.value)) {
+      const value = top.value - bottom.value
+      const agrees = !Number.isFinite(soft) || Math.abs(value - soft) < 1e-3 * Math.max(1, Math.abs(value))
+      if (agrees) {
+        const name = (end, e) => (e.limit ? `\\lim_{${v} \\to ${end}} F(${v})` : `F\\left(${end}\\right)`)
+        const show = (e) => (e.exact ? tex(S.tidy(e.exact)) : `\\approx ${fmt(e.value)}`)
+        steps.push(step('Put in the limits', top.limit || bottom.limit ? 'Work out F at the top limit, then at the bottom one. Where F can’t be evaluated directly, use the value it gets close to.' : 'Work out F at the top limit, then at the bottom limit.',
+          `F(${v}) = ${shown}`, `${name(hiTex, top)} ${show(top).startsWith('\\approx') ? '' : '= '}${show(top)}`, `${name(loTex, bottom)} ${show(bottom).startsWith('\\approx') ? '' : '= '}${show(bottom)}`))
+        const exact = top.exact && bottom.exact ? S.tidy(S.sub(top.exact, bottom.exact)) : null
+        const e = exact && tex(exact)
+        const answer = exact ? `${e}${S.isInt(exact) ? '' : ` \\approx ${fmt(value)}`}` : `\\approx ${fmt(value)}`
+        const working = exact && `${S.texIn(S.tidy(top.exact))} - ${S.texIn(S.tidy(bottom.exact))}`
+        if (exact) steps.push(step('Subtract', 'Top limit minus bottom limit.', working === e ? e : `${working} = ${e}`))
+        if (Math.sign(value) < 0 && b > a) steps.push(step('Why it is negative', 'More of the area lies below the axis than above it.'))
+        return { given, steps, result: answer, graph }
       }
-    } catch (e) {
-      if (e instanceof ReckoningError && !finite) throw e
     }
   }
 
-  if (!finite) throw new ReckoningError('This improper integral could not be determined.')
-  if (!Number.isFinite(numeric)) {
-    throw new ReckoningError('The integrand is unbounded or undefined upon the interval; the integral is improper and may diverge.')
+  // No formula: measure the area instead.
+  if (!finite) {
+    const w = (t) => fn(t / (1 - t * t)) * ((1 + t * t) / (1 - t * t) ** 2)
+    const back = (y) => (y === Infinity ? 1 : y === -Infinity ? -1 : y === 0 ? 0 : (Math.sqrt(1 + 4 * y * y) - 1) / (2 * y))
+    const ends = [back(a), back(b)]
+    const run = (n) => {
+      const g = (t) => {
+        const y = Math.abs(t) >= 1 ? 0 : w(t)
+        return Number.isFinite(y) ? y : 0
+      }
+      return simpson(g, ends[0], ends[1], n)
+    }
+    const [p, q] = [run(4000), run(16000)]
+    if (Number.isFinite(q) && Math.abs(p - q) < 1e-6 * Math.max(1, Math.abs(q))) {
+      steps.push(step('Measure the area', 'There is no simple antiderivative to use, so the area is added up in thousands of thin strips (Simpson’s rule).'))
+      const bell = x && S.key(x) === '(e)^({(x)^(2)*-1})'.replace(/x/g, v) && a === -Infinity && b === Infinity
+      if (bell) steps.push(step('A famous result', 'This is the bell curve. Its exact area was found by squaring the integral and using polar coordinates.', '\\int_{-\\infty}^{\\infty} e^{-x^2}\\,dx = \\sqrt{\\pi}'))
+      return { given, steps, result: `${bell ? '\\sqrt{\\pi} ' : ''}\\approx ${fmt(Number(q.toPrecision(7)))}`, graph }
+    }
+    throw new MathError('This integral runs to infinity and no value could be found for it.')
   }
-  steps.push(
-    endSingular
-      ? {
-          note: 'The integrand being unbounded at an end, the area is measured by the rule of midpoints, which toucheth not the ends',
-          tex: `\\int_a^b f\\,d${v} \\approx h\\sum_{i} f\\!\\left(a + \\left(i + \\tfrac12\\right)h\\right)`,
-        }
-      : {
-          note: 'No antiderivative serving, the area is measured by the method of quadratures (Simpson’s rule, 2000 strips)',
-          tex: `\\int_a^b f\\,d${v} \\approx \\tfrac{h}{3}\\left[f_0 + 4f_1 + 2f_2 + \\cdots + f_n\\right]`,
-        },
-  )
-  return { given, steps, result: `\\approx ${fmt(numeric)}` }
+  const area = Number.isFinite(numeric) ? numeric : soft
+  if (!Number.isFinite(area)) throw new MathError('The function has no value somewhere between the limits, so the area can’t be found.')
+  steps = [
+    step('No simple antiderivative', 'No everyday function differentiates to this one, so the usual method can’t be used.'),
+    step('Measure the area', 'Cut the area into 2000 thin strips and add them up. This is Simpson’s rule.', `\\int_a^b f\\,d${v} \\approx \\frac{h}{3}\\left[f_0 + 4f_1 + 2f_2 + \\cdots + f_n\\right]`),
+  ]
+  return { given, steps, result: `\\approx ${fmt(Number(area.toPrecision(9)))}`, graph }
+}
+
+/** Close in on a sign change where the function jumps. */
+function pole(f, a, b) {
+  for (let i = 0; i < 60; i++) {
+    const m = (a + b) / 2
+    const y = f(m)
+    if (!Number.isFinite(y)) return m
+    if (Math.sign(y) === Math.sign(f(a))) a = m
+    else b = m
+  }
+  return (a + b) / 2
+}
+
+function boundTex(s) {
+  if (/^-?Infinity$/.test(s)) return s.startsWith('-') ? '-\\infty' : '\\infty'
+  try {
+    return tex(S.fromText(s))
+  } catch {
+    return Number.isFinite(valueOf(s)) ? libTex(s) : s
+  }
 }

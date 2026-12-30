@@ -4,11 +4,11 @@ import { create, all } from 'mathjs'
 
 export const math = create(all, {})
 
-/** An error whose message is fit to be shown to the reader. */
-export class ReckoningError extends Error {}
+/** An error whose message is written for the student. */
+export class MathError extends Error {}
 
 /**
- * Turn what the reader typed (with ×, ÷, π, √, ln, …) into a plain ASCII
+ * Turn what the student typed (with ×, ÷, π, √, ln, …) into a plain ASCII
  * expression understood by both mathjs and nerdamer.
  *  - `ln`  → natural log (`log` in both libraries)
  *  - `log` → base-10 log (`log10`)
@@ -39,12 +39,12 @@ export function normalize(input, angle = 'rad') {
 export function cleanVar(v) {
   const name = (v || 'x').trim() || 'x'
   if (!/^[a-zA-Z][a-zA-Z0-9]*$/.test(name) || ['e', 'pi', 'i'].includes(name)) {
-    throw new ReckoningError(`“${name}” is no fit name for a variable; use a letter such as x.`)
+    throw new MathError(`“${name}” can’t be used as a variable. Try a letter such as x.`)
   }
   return name
 }
 
-/** Make nerdamer's LaTeX a little more like a printed book. */
+/** Make nerdamer's LaTeX easier to read. */
 function tidyTex(t) {
   return t
     .replace(/(\d) \\cdot (?=[a-zA-Z\\(])/g, '$1 ') // 2 \cdot x → 2 x
@@ -69,7 +69,7 @@ export function tex(expr) {
   }
 }
 
-/** LaTeX of the expression as the reader wrote it (nerdamer would rewrite e^(-x²) as 1/e^(x²)). */
+/** LaTeX of the expression as it was typed (nerdamer would rewrite e^(-x²) as 1/e^(x²)). */
 export function writtenTex(src) {
   try {
     return math.parse(src).toTex({ implicit: 'hide', parenthesis: 'keep' })
@@ -80,16 +80,16 @@ export function writtenTex(src) {
 
 /** Parse with nerdamer, turning library errors into readable ones. */
 export function parse(expr) {
-  if (!expr) throw new ReckoningError('The slate is empty; inscribe an expression first.')
+  if (!expr) throw new MathError('Type something first.')
   try {
     return nerdamer(expr)
-  } catch (e) {
-    throw new ReckoningError(`The expression could not be read: ${e.message}`)
+  } catch {
+    throw new MathError(`That can’t be read. Check for a missing bracket or symbol.`)
   }
 }
 
 /** Compile an expression for fast numeric evaluation at a given variable value. */
-export function numericFn(expr, v) {
+export function numericFn(expr, v, scope = {}) {
   let compiled
   try {
     compiled = math.compile(expr)
@@ -107,7 +107,7 @@ export function numericFn(expr, v) {
   }
   return (x) => {
     try {
-      const y = compiled.evaluate({ [v]: x })
+      const y = compiled.evaluate({ ...scope, [v]: x })
       if (typeof y === 'number') return y
       if (y && typeof y.re === 'number') return Math.abs(y.im) < 1e-12 ? y.re : NaN
       return Number(y)
@@ -127,7 +127,7 @@ export function evalNumber(expr) {
     if (Number.isNaN(n)) throw new Error()
     return n
   } catch {
-    throw new ReckoningError(`“${expr}” is not a number that can be reckoned.`)
+    throw new MathError(`“${expr}” is not a number. Try something like 2, π/2 or ∞.`)
   }
 }
 
@@ -164,7 +164,7 @@ function degreeFn(name) {
     if (r !== null && name in QUARTER && r in QUARTER[name]) {
       const v = QUARTER[name][r]
       if (v === null) {
-        throw new ReckoningError(`The tangent of ${x}° is undefined, for the cosine there is nothing (cos ${x}° = 0).`)
+        throw new MathError(`tan ${x}° is undefined, because cos ${x}° = 0 and you can’t divide by 0.`)
       }
       return v
     }
@@ -173,7 +173,7 @@ function degreeFn(name) {
   }
 }
 
-/** Name a multiple of π/2 for the reader: π/2, −π/2, 3π/2 … */
+/** Name a multiple of π/2 for display: π/2, −π/2, 3π/2 … */
 const halfPiName = (q) => (q === 1 ? 'π/2' : q === -1 ? '−π/2' : `${q}π/2`)
 
 /**
@@ -188,8 +188,8 @@ function radianFn(name) {
       if (Math.abs(k - q) < 1e-10 * Math.max(1, Math.abs(q))) {
         const v = QUARTER[name][(((q % 4) + 4) % 4) * 90]
         if (v === null) {
-          throw new ReckoningError(
-            `The tangent of ${halfPiName(q)} is undefined, for the cosine there is nothing (cos ${halfPiName(q)} = 0).`,
+          throw new MathError(
+            `tan(${halfPiName(q)}) is undefined, because cos(${halfPiName(q)}) = 0 and you can’t divide by 0.`,
           )
         }
         return v
@@ -278,6 +278,9 @@ export function exactWithApprox(expr) {
   return `${exact} \\approx ${approx}`
 }
 
+/** The library's own derivative, for functions outside the step-by-step core. */
+export const libDiff = (expr, v) => nerdamer(`diff(${expr}, ${v})`).toString()
+
 /** Do two functions agree numerically at a few sample points? */
 export function sameFunction(a, b, v) {
   const fa = numericFn(a, v)
@@ -292,6 +295,22 @@ export function sameFunction(a, b, v) {
     if (Math.abs(x - y) > 1e-6 * Math.max(1, Math.abs(x), Math.abs(y))) return false
   }
   return compared >= 2
+}
+
+/** The letters used in an expression, not counting constants and function names. */
+export function lettersIn(src) {
+  try {
+    return [...new Set(math.parse(src).filter((n) => n.isSymbolNode && !['e', 'pi', 'i', 'Infinity', 'phi', 'tau'].includes(n.name) && typeof math[n.name] !== 'function').map((n) => n.name))]
+  } catch {
+    return []
+  }
+}
+
+/** Catch a function of t being worked with respect to x. Returns any other letters. */
+export function otherLetters(src, v) {
+  const used = lettersIn(src)
+  if (used.length === 1 && used[0] !== v) throw new MathError(`This function uses “${used[0]}”, not “${v}”. Change the variable to ${used[0]}.`)
+  return used.filter((l) => l !== v)
 }
 
 /** Whether an expression string mentions the variable. */

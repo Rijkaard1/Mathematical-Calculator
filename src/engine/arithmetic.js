@@ -1,36 +1,46 @@
-// Liber I — arithmetic, worked one operation at a time in the order of operations.
-import { math, normalize, fmt, fmtComplex, parts, angleScope, TRIG, INVERSE_TRIG, ReckoningError } from './common.js'
+// Arithmetic, worked one operation at a time in the order of operations.
+import { math, normalize, fmt, fmtComplex, parts, angleScope, TRIG, INVERSE_TRIG, MathError } from './common.js'
 
 const { ConstantNode, ParenthesisNode } = math
 
 const OP_NAMES = {
-  add: 'the addition',
-  subtract: 'the subtraction',
-  multiply: 'the multiplication',
-  divide: 'the division',
-  pow: 'the raising to a power',
-  factorial: 'the factorial',
-  unaryMinus: 'the negation',
-  mod: 'the remainder',
+  add: 'Add',
+  subtract: 'Subtract',
+  multiply: 'Multiply',
+  divide: 'Divide',
+  pow: 'Work out the power',
+  factorial: 'Work out the factorial',
+  unaryMinus: 'Change the sign',
+  mod: 'Find the remainder',
 }
 
 const FN_NAMES = {
-  sqrt: 'the square root',
-  cbrt: 'the cube root',
-  nthRoot: 'the root',
-  sin: 'the sine',
-  cos: 'the cosine',
-  tan: 'the tangent',
-  sec: 'the secant',
-  csc: 'the cosecant',
-  cot: 'the cotangent',
-  asin: 'the arc-sine',
-  acos: 'the arc-cosine',
-  atan: 'the arc-tangent',
-  log: 'the natural logarithm',
-  log10: 'the common logarithm',
-  exp: 'the exponential',
-  abs: 'the absolute value',
+  sqrt: 'Take the square root',
+  cbrt: 'Take the cube root',
+  nthRoot: 'Take the root',
+  sin: 'Work out the sine',
+  cos: 'Work out the cosine',
+  tan: 'Work out the tangent',
+  sec: 'Work out the secant',
+  csc: 'Work out the cosecant',
+  cot: 'Work out the cotangent',
+  asin: 'Find the angle from its sine',
+  acos: 'Find the angle from its cosine',
+  atan: 'Find the angle from its tangent',
+  log: 'Take the natural log',
+  log10: 'Take the base 10 log',
+  exp: 'Work out the exponential',
+  abs: 'Take the absolute value',
+}
+
+// Why each kind of operation comes when it does.
+const REASONS = {
+  add: 'Adding and subtracting come last, working from left to right.',
+  subtract: 'Adding and subtracting come last, working from left to right.',
+  multiply: 'Multiplying and dividing come before adding and subtracting.',
+  divide: 'Multiplying and dividing come before adding and subtracting.',
+  pow: 'Powers come before multiplying, dividing, adding and subtracting.',
+  factorial: 'A factorial multiplies every whole number from 1 up to that number.',
 }
 
 const CONSTANTS = new Set(['pi', 'e', 'i', 'Infinity', 'phi', 'tau'])
@@ -87,9 +97,11 @@ const fnName = (n) => (n.isFunctionNode ? (n.fn.name ?? n.name) : null)
  * so the page reads sin(30°) rather than sin(30).
  */
 function texOptions(angle) {
-  if (angle !== 'deg') return {}
-  const options = {
+  return {
     handler: (node, opts) => {
+      // Long decimals are shown rounded; the working keeps every digit.
+      if (node.isConstantNode && typeof node.value === 'number' && !Number.isInteger(node.value)) return fmt(node.value)
+      if (angle !== 'deg') return undefined
       const name = fnName(node)
       if (!TRIG.includes(name)) return undefined
       const arg = node.args[0]
@@ -98,7 +110,6 @@ function texOptions(angle) {
       return `\\${name}\\left(${simple ? inner : `\\left(${inner}\\right)`}^{\\circ}\\right)`
     },
   }
-  return options
 }
 
 /** True when a trigonometric function is applied to a whole number that looks like degrees, e.g. sin(30). */
@@ -121,7 +132,7 @@ function reduceOnce(node, ctx) {
     if (!r.changed) return { node, changed: false }
     const inner = r.node
     const bare = inner.isConstantNode || (inner.isParenthesisNode && inner.content.isConstantNode)
-    return { ...r, node: bare ? inner : new ParenthesisNode(inner) }
+    return { ...r, inBrackets: true, node: bare ? inner : new ParenthesisNode(inner) }
   }
 
   if (isLeaf(node)) return { node, changed: false }
@@ -162,7 +173,8 @@ function reduceOnce(node, ctx) {
         changed: true,
         bornImaginary: inputsReal && isImaginary(out),
         sub: {
-          name: name || `the function ${node.name || node.fn}`,
+          name: name || `Work out ${node.name || node.fn}`,
+          why: node.isOperatorNode ? REASONS[node.fn] : undefined,
           tex: `${node.toTex(ctx.tex)} = ${fmtComplex(out.re, out.im)}${ctx.angle === 'deg' && INVERSE_TRIG.includes(fnName(node)) ? '^{\\circ}' : ''}`,
         },
       }
@@ -174,21 +186,21 @@ function reduceOnce(node, ctx) {
 export function arithmetic({ expr }, _mode, angle = 'rad') {
   const ctx = { angle, scope: angleScope(angle), tex: texOptions(angle) }
   const src = normalize(expr, angle)
-  if (!src) throw new ReckoningError('The slate is empty; inscribe an expression first.')
+  if (!src) throw new MathError('Type a sum first, for example (3 + 4) × 12.')
 
   let node
   try {
     node = math.parse(src)
-  } catch (e) {
-    throw new ReckoningError(`The expression could not be read: ${e.message}`)
+  } catch {
+    throw new MathError('That can’t be read. Check for a missing bracket or symbol.')
   }
 
   const unknowns = node
     .filter((n) => n.isSymbolNode && !CONSTANTS.has(n.name) && !math[n.name])
     .map((n) => n.name)
   if (unknowns.length) {
-    throw new ReckoningError(
-      `Arithmetick admitteth no unknown quantities (“${unknowns[0]}”). Turn to Liber II, De Algebra.`,
+    throw new MathError(
+      `Arithmetic works with numbers only, and this has the letter “${unknowns[0]}”. Use Algebra for letters.`,
     )
   }
 
@@ -197,18 +209,22 @@ export function arithmetic({ expr }, _mode, angle = 'rad') {
   const usesTrig = node.filter((n) => TRIG.includes(fnName(n)) || INVERSE_TRIG.includes(fnName(n))).length > 0
   const rootIsInverse = INVERSE_TRIG.includes(fnName(node.isParenthesisNode ? node.content : node))
   if (usesTrig && angle === 'deg') {
-    steps.push({ note: 'Angles are here measured in degrees, a full turn being', tex: '360^{\\circ} = 2\\pi \\text{ radians}' })
+    steps.push({ title: 'Check the angle setting', why: 'Angles are set to degrees.', tex: ['360^{\\circ} = 2\\pi \\text{ radians}'] })
     const piInside = node
       .filter((n) => TRIG.includes(fnName(n)))
       .some((n) => n.args[0].filter((c) => c.isSymbolNode && c.name === 'pi').length > 0)
     if (piInside) {
       steps.push({
-        note: 'Mark well: π inside a sine or cosine is the language of radians. In degrees, π/2 is but 1.57°; if a right angle was meant, choose “Radians” above, or write 90',
+        title: 'Did you mean radians?',
+        why: 'π inside a sine or cosine usually means radians. In degrees, π/2 is only 1.57°. For a right angle, switch to Radians or type 90.',
+        tex: [],
       })
     }
   } else if (usesTrig && looksLikeDegrees(node)) {
     steps.push({
-      note: 'Mark well: angles are here measured in radians. If degrees were meant, choose “Degrees” above, or write the sign °, as sin(30°)',
+      title: 'Did you mean degrees?',
+      why: 'Angles are set to radians. For degrees, switch to Degrees or add the degree sign, as in sin(30°).',
+      tex: [],
     })
   }
   let seen = given
@@ -221,12 +237,18 @@ export function arithmetic({ expr }, _mode, angle = 'rad') {
     seen = whole
     if (r.bornImaginary && !steps.some((s) => s.imaginary)) {
       steps.push({
-        note: 'This quantity hath no value among the real numbers, so it is sought among the imaginary numbers, where',
-        tex: 'i = \\sqrt{-1}, \\qquad i^2 = -1',
+        title: 'Use imaginary numbers',
+        why: 'No real number works here, so the answer uses i, the square root of −1.',
+        tex: ['i = \\sqrt{-1} \\qquad i^2 = -1'],
         imaginary: true,
       })
     }
-    steps.push({ note: `Performing ${r.sub.name}`, sub: r.sub.tex, tex: whole })
+    steps.push({
+      title: r.sub.name,
+      why: r.inBrackets ? 'Work inside the brackets first.' : r.sub.why,
+      // The last step needs no second line: its result is the whole answer.
+      tex: isLeaf(node) ? [r.sub.tex] : [r.sub.tex, `= ${whole}`],
+    })
   }
 
   // Constants standing alone (π, e, i) still need a value.
@@ -234,12 +256,12 @@ export function arithmetic({ expr }, _mode, angle = 'rad') {
   try {
     raw = node.evaluate(ctx.scope)
   } catch (e) {
-    throw new ReckoningError(e.message)
+    throw new MathError(e.message)
   }
   const p = parts(raw)
-  if (Number.isNaN(p.re) || Number.isNaN(p.im)) throw new ReckoningError('The result is not a number (perchance 0 ÷ 0).')
+  if (Number.isNaN(p.re) || Number.isNaN(p.im)) throw new MathError('This has no value. It may come down to 0 ÷ 0.')
   if (isImaginary(p)) {
-    if (!steps.length) steps.push({ note: 'The quantity standeth already in its simplest form' })
+    if (!steps.length) steps.push({ title: 'Nothing to work out', why: 'This is already as simple as it gets.', tex: [] })
     return { given, steps, result: fmtComplex(clean(p.re), clean(p.im)) }
   }
   const value = p.re
@@ -258,9 +280,9 @@ export function arithmetic({ expr }, _mode, angle = 'rad') {
     }
   }
   if (value === Infinity || value === -Infinity) {
-    steps.push({ note: 'A quantity divided by nothing groweth without bound' })
+    steps.push({ title: 'Dividing by zero', why: 'Dividing by smaller and smaller numbers gives bigger and bigger results, so this has no ordinary value.', tex: [] })
   }
-  if (!steps.length) steps.push({ note: 'The quantity standeth already in its simplest form' })
+  if (!steps.length) steps.push({ title: 'Nothing to work out', why: 'This is already as simple as it gets.', tex: [] })
   // An angle found by an inverse function is given in the chosen measure.
   if (rootIsInverse && Number.isFinite(value)) result += angle === 'deg' ? '^{\\circ}' : '\\text{ rad}'
 

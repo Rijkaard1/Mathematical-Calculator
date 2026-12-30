@@ -9,7 +9,7 @@ the answer appears on the page.
 ## 1.1 The big picture
 
 Mathematical Calculator is a **website**. It runs completely inside your web browser.
-There is no server doing the maths in the background: when you press the red wax seal, your
+There is no server doing the maths in the background: when you press **Work it out**, your
 own browser does all the work. This makes it fast, free to host, and able to work without
 sending your input anywhere.
 
@@ -24,18 +24,21 @@ The project was built in three stages:
 Later, **imaginary numbers** were added, so problems with no real answer (like x² + 1 = 0)
 can still be solved. After that came a **degrees / radians switch** for trigonometry.
 
+The site was then redesigned as a student's **exercise book**, all the wording was rewritten
+in plain English, calculus got full step-by-step working, and movable graphs were added.
+
 ---
 
 ## 1.2 The tools used
 
 | Tool | What it is | Why it is used |
 |---|---|---|
-| **React** | A popular library for building web pages out of small pieces called *components*. | Each part of the page (title page, contents, input page, answer page) is its own component, which keeps the code tidy. |
+| **React** | A popular library for building web pages out of small pieces called *components*. | Each part of the page (question, working, graph) is its own component, which keeps the code tidy. |
 | **Vite** | A build tool for web projects. | Starts a fast local test server while developing, and packs everything into small files for publishing. |
 | **math.js** | A maths library for JavaScript. | Reads (parses) what you type and works out numbers, including imaginary numbers. Used for Arithmetic and for quick number checks. |
-| **nerdamer** | A *computer algebra system* — a library that can work with letters like x, not only numbers. | Does the symbolic work: solving equations, factoring, derivatives, integrals and limits. |
+| **nerdamer** | A *computer algebra system* — a library that can work with letters like x, not only numbers. | Solves equations, and simplifies, expands and factors. In calculus it is only a backup for functions outside the calculator's own rules. |
 | **KaTeX** | A library that draws mathematical formulas. | Turns answers into proper maths writing, with real fractions, square-root signs and integral signs. |
-| **Google Fonts** | Free web typefaces. | Supplies the old-book typefaces (see the Design document). |
+| **Google Fonts** | Free web typefaces. | Supplies Andika (see the Design document). |
 | **GitHub + GitHub Pages** | Code storage and free website hosting. | Keeps the code safe and publishes the site. |
 | **GitHub Actions** | Automatic tasks that run on GitHub. | Every time new code is pushed, it rebuilds and republishes the site automatically. |
 
@@ -46,21 +49,24 @@ can still be solved. After that came a **degrees / radians switch** for trigonom
 ```
 Mathematical-Calculator/
 ├── index.html              ← the single web page; loads the fonts and the app
-├── public/favicon.svg      ← the small icon in the browser tab (a drawing compass)
+├── public/favicon.svg      ← the small icon in the browser tab
 ├── src/
 │   ├── main.jsx            ← starting point: puts the app on the page
-│   ├── App.jsx             ← all the visible parts of the book
-│   ├── App.css             ← the look of the book (pages, keypad, seal…)
-│   ├── index.css           ← colours, fonts and the wooden-desk background
-│   ├── chapters.js         ← the list of chapters, their fields, examples and keypad keys
+│   ├── App.jsx             ← the question, the working and the topic tabs
+│   ├── App.css, index.css  ← the look of the exercise book
+│   ├── Graph.jsx           ← the movable graph
+│   ├── graphView.js        ← the sums behind the graph
+│   ├── topics.js           ← the five topics, with their boxes, examples and symbols
 │   └── engine/             ← the "brain" that does the maths
-│       ├── index.js        ← one entry point: compute(chapter, values, mode)
+│       ├── index.js        ← one entry point: compute(topic, values, mode)
 │       ├── common.js       ← shared helpers (cleaning input, formatting answers)
-│       ├── arithmetic.js   ← Chapter I
-│       ├── algebra.js      ← Chapter II
-│       ├── derivative.js   ← Chapter III
-│       ├── integral.js     ← Chapter IV
-│       └── limit.js        ← Chapter V
+│       ├── sym.js          ← exact algebra: fractions, simplifying, polynomials, LaTeX
+│       ├── arithmetic.js
+│       ├── algebra.js
+│       ├── derivative.js
+│       ├── antiderivative.js ← the integration methods
+│       ├── integral.js     ← the Integrals page: limits, checks, areas
+│       └── limit.js
 ├── scripts/engine-check.mjs ← a test script that runs many example problems
 └── .github/workflows/deploy.yml ← automatic publishing to GitHub Pages
 ```
@@ -78,20 +84,21 @@ This returns either an answer…
 ```js
 {
   given:  'x^{2}+1 = 0',            // the problem, as a formula
-  steps:  [ { note: '...', tex: '...' }, ... ],   // the working
-  result: 'x = \\pm i'               // the final answer
+  steps:  [ { title: '...', why: '...', tex: ['...'] }, ... ],   // the working
+  result: 'x = \\pm i',              // the final answer
+  graph:  { curves: [...], ... }    // what to draw, if anything
 }
 ```
 
 …or an error message written in plain words, such as
-*"Both bounds of the definite integral must be given."*
+*"Fill in both limits, from and to."*
 
 ---
 
 ## 1.4 The journey of one calculation
 
-Here is what happens when you type `x^2 · sin(x)` in the Differentiation chapter and press
-the seal:
+Here is what happens when you type `x^2 · sin(x)` under Derivatives and press
+**Work it out**:
 
 1. **Reading the input.** The page collects what you typed in each box.
 2. **Cleaning the input.** `common.js` turns friendly symbols into ones the maths libraries
@@ -104,14 +111,15 @@ the seal:
    `sin(x)`.
 4. **Choosing the rule.** Because the top is a multiplication of two parts that both contain
    x, the engine knows the **product rule** is needed and writes that as a step.
-5. **Doing the maths.** nerdamer works out the derivative of each part and of the whole.
+5. **Doing the maths.** `sym.js` works out the derivative of each part. If a part needs a rule of
+   its own, that rule gets its own steps.
 6. **Checking.** Where possible, the engine checks its own answer (more on this below).
 7. **Writing the answer.** Every step and the result are turned into LaTeX (a common way of
-   writing formulas) and KaTeX draws them on the right-hand page.
+   writing formulas) and KaTeX draws them on the page.
 
 ---
 
-## 1.5 How each chapter's engine works
+## 1.5 How each topic works
 
 ### Arithmetic — one operation at a time
 The expression is turned into a tree. The engine then repeatedly finds the **deepest
@@ -123,9 +131,9 @@ then × and ÷, then + and −).
 Example — `(3 + 4) × 12 ÷ 7`:
 
 ```
-Performing the addition        3 + 4 = 7      →  7 × 12 ÷ 7
-Performing the multiplication  7 × 12 = 84    →  84 ÷ 7
-Performing the division        84 ÷ 7 = 12    →  12
+Add        3 + 4 = 7      =  7 × 12 ÷ 7
+Multiply   7 × 12 = 84    =  84 ÷ 7
+Divide     84 ÷ 7 = 12
 ```
 
 If the answer is a decimal that is really a simple fraction, the fraction is shown too
@@ -137,29 +145,37 @@ adds explanation steps: moving everything to one side of the equation, showing t
 form, or — for a quadratic that does not factor — showing the **quadratic formula** and the
 **discriminant** (Δ = b² − 4ac).
 
-### Differentiation — naming the rule
-The engine looks at the outer shape of the function and names the rule that applies: the sum
-rule, constant-multiple rule, product rule, quotient rule, power rule, chain rule,
-exponential rule, or logarithmic differentiation (for things like xˣ). It shows the parts,
-their derivatives, and then the tidied answer. Higher orders (2nd, 3rd … 10th derivative)
-are found by differentiating again and again.
+### Derivatives — every rule, all the way down
+The engine looks at the outside of the function and picks the rule: sum, product, quotient,
+chain, power, exponential, or taking logs first (for things like xˣ). Then it does the same
+to each part inside, until only standard derivatives are left. A big problem therefore gets
+more steps than a small one.
 
-### Integration — and proving the answer
-After nerdamer finds an antiderivative F(x), the engine **differentiates F(x) back** and
-checks, at several test points, that it really gives the original function. If not, the
-answer is not trusted.
+### Integrals — trying methods in order
+`antiderivative.js` keeps a list of methods and tries them in the order a teacher would:
 
-For definite integrals, the answer F(b) − F(a) is also compared with a **numerical
-estimate** (Simpson's rule, which adds up the area in 2000 thin strips). If there is no
-formula for the antiderivative (for example e^(−x²)), the numerical estimate itself is
-given.
+1. standard integrals, constants and sums
+2. substitution
+3. multiplying out
+4. trig identities (odd and even powers, products of different angles)
+5. long division and partial fractions
+6. integration by parts, as many times as needed, including the kind that comes back to itself
+7. trig substitution for √(a² − x²)
 
-### Limits — checking both sides
-The engine works out the limit **from the left** and **from the right** separately, and only
-says the limit exists if both sides agree. This was important: during testing, the maths
-library gave the wrong two-sided answer for |x|/x at 0, and checking each side separately
-fixed it. If a formula cannot be found, the engine approaches the point step by step with
-numbers (x = 0.01, 0.001, 0.0001 …) and watches where the values settle.
+The first method that leads all the way to an answer is used. Then the answer is
+**differentiated back** and compared with the original function at several points. If they
+differ, it is thrown away.
+
+With limits, F(b) − F(a) is also compared with a **numerical area** (Simpson's rule, which adds
+up 2000 thin strips). If no everyday function works, as with e^(−x²), the numerical area is
+given instead. If the area is infinite, the calculator says so.
+
+### Limits — the working must agree with the numbers
+The engine first moves in on the point with numbers, from the left and from the right, to see
+where the function is heading. Then it works out the limit with algebra: cancelling factors,
+dividing by the highest power, multiplying by the conjugate, squeezing, taking logs, or
+l'Hôpital's rule as many times as needed. The working is only shown if its answer agrees with
+the numbers.
 
 ---
 
@@ -189,16 +205,17 @@ Maths libraries are clever but not perfect, so the calculator double-checks wher
 | Compare the exact definite integral with a numerical one | Integration |
 | Calculate left and right limits separately and compare | Limits |
 | Compare the formula answer with a numerical approach | Limits |
-| Reject inputs it cannot read, with a clear message | Every chapter |
+| Reject inputs it cannot read, with a clear message | Every topic |
 
 ---
 
 ## 1.7 Testing
 
-The file `scripts/engine-check.mjs` contains **64 example problems** covering all five
-chapters — including tricky ones like 5 ÷ 0, sin(1/x) near 0, the integral of 1/√x from 0 to 1,
-and x⁴ + 1 = 0. Running it prints the full working for each one, so any mistake is easy to
-spot:
+The file `scripts/engine-check.mjs` contains **example problems** covering all five
+topics — including tricky ones like 5 ÷ 0, sin(1/x) near 0, the integral of 1/√x from 0 to 1,
+and x⁴ + 1 = 0. Running it prints the full working for each one. After that it
+tests a list of harder integrals by differentiating them back, and compares harder limits with
+known values:
 
 ```bash
 node scripts/engine-check.mjs
@@ -215,6 +232,8 @@ Some bugs found and fixed during testing:
   "infinite" end point.
 - Some answers showed giant fractions like 10533759911871435867/25000000000000000000; these
   are now shown as decimals.
+- (x − sin x)/x³ at 0 was reported as having no limit, because very close to 0 the computer's
+  rounding swamps the answer. The check now stops where the values settle.
 - `2x + 3 = 7` was wrongly reported as having no x in it.
 
 ---

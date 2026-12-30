@@ -6,38 +6,54 @@ This document lists everything the calculator can do for you, and how to use it.
 
 ## 2.1 Quick tour
 
-When you open the site you see:
+1. **Pick a topic** from the tabs: Arithmetic, Algebra, Derivatives, Integrals or Limits.
+2. **Type your question.** It appears as proper maths underneath as you type, so you can see
+   whether the calculator has understood you.
+3. **Press Work it out**, or the Enter key.
 
-1. **The title page** — the name of the "book".
-2. **The Contents** — five chapter buttons, one for each kind of maths.
-3. **The open book** —
-   - the **left page** is where you write your problem,
-   - the **right page** is where the answer and its working appear.
-
-Each chapter opens with a **worked example** already filled in and solved, so you can see
-straight away what kind of problems it handles.
+Each topic opens with a worked example. The **Try one** buttons load more, including some big ones.
 
 ---
 
 ## 2.2 Step-by-step working
 
-The calculator does not just give an answer — it shows **how** it got there, like a teacher
-writing on the board. Every answer page has three parts:
+Each step has a title, the maths, and beside it in red the **reason** for doing it, like a
+teacher's note in the margin. The answer is double-underlined at the end.
 
-| Part | What it shows |
+There are two ways to read it:
+
+| Choice | What it does |
 |---|---|
-| **Proposition. Given** | Your problem, written as a proper formula. |
-| **Demonstration** | The numbered steps (I, II, III …), each with a short explanation. |
-| **Therefore** | The final answer in a framed box, followed by *"Which was to be found ∎"*. |
+| **All steps** | The whole solution on one page. |
+| **One step at a time** | Shows the first step only. Try the next one yourself, then press **Next step** to check. |
 
-Examples of the explanations you will see:
+Your choice is remembered. Bigger problems get more steps: a derivative with four nested rules
+shows all four.
 
-- *"Performing the multiplication 7 × 12 = 84"*
-- *"By the rule of the product (uv)′ = u′v + uv′"*
-- *"The discriminant being negative, no real number satisfieth the equation"*
-- *"Proof: differentiating F returneth the integrand"*
+---
 
-(The wording is written in an old-fashioned style to match the old-book theme.)
+## 2.2a Graphs
+
+Algebra, Derivatives, Integrals and Limits come with a graph. A red point sits on the curve, and
+its **x** and **y** are shown underneath.
+
+| To… | Do this |
+|---|---|
+| Run along the curve | Scroll over the graph, drag the red point, use the slider, or use the arrow keys |
+| Go to an exact x | Type it in the **x** box |
+| Jump to a spot | Click or tap there |
+| Look around | Drag the paper |
+| Zoom | **+** and **−**, Ctrl + scroll, or pinch |
+| Start again | **Reset graph** |
+
+Each topic adds something of its own:
+
+| Topic | Extra on the graph |
+|---|---|
+| Algebra | The solutions as dots. If the right side isn't 0, both sides are drawn, and they cross at the solutions. |
+| Derivatives | The tangent line and its slope at the point, and the derivative as a dashed line |
+| Integrals | The shaded area, and the area up to the point. Without limits, the antiderivative F is drawn as a dashed line. |
+| Limits | An open circle at the limit, or a dashed line it approaches |
 
 ---
 
@@ -67,29 +83,15 @@ form **a ± bi**, with each root paired with its "mirror" partner (its conjugate
 
 ---
 
-## 2.5 The reckoning tablet (keypad)
+## 2.5 Symbols
 
-Under the input boxes is a keypad of 36 keys, styled like carved tablets:
+Under the question is a row of symbols that are hard to find on a keyboard, such as √, π, ∞ and
+xⁿ. Each topic shows the ones it needs.
 
-| Row | Keys |
-|---|---|
-| 1 | 7 8 9 ÷ ( ) |
-| 2 | 4 5 6 × xⁿ √ |
-| 3 | 1 2 3 − π e |
-| 4 | 0 . ! + x i |
-| 5 | sin cos tan asin acos atan |
-| 6 | ln log ° ∞ = ⌫ |
-
-Useful details:
-
-- Keys type into **whichever box you clicked last**, at the cursor position — so you can
-  press **∞** straight into the "Upper bound" box.
-- The **°** key marks a single angle as degrees, e.g. `sin(30°)`, whichever angle mode is chosen.
-- Function keys (sin, √, ln, asin …) add the opening bracket for you: pressing **sin** types
-  `sin(`.
-- **⌫** deletes one character (or the selected text).
-- You can also just type on your normal keyboard. Both `2x` and `2*x` work, and `^` means
-  "to the power of".
+- They go into **whichever box you used last**, at the cursor, so you can press **∞** straight
+  into the "To" box.
+- Function symbols add the opening bracket: pressing **sin** types `sin(`.
+- `2x` and `2*x` both work, and `^` means "to the power of".
 
 ---
 
@@ -97,9 +99,7 @@ Useful details:
 
 Different fields measure angles differently. Surveying, navigation, engineering drawings and
 most school geometry use **degrees**. Physics, higher mathematics and calculus use
-**radians**. So Arithmetic and Algebra have a switch at the top of the input page:
-
-**Angles in  [ Degrees ° | Radians rad ]**
+**radians**. So Arithmetic and Algebra have a **Degrees / Radians** switch above the question.
 
 | | Degrees | Radians |
 |---|---|---|
@@ -121,36 +121,29 @@ How it works:
 - **Helpful warnings:**
   - In Radians mode, `sin(30)` gets a note that 30 means 30 radians, in case you meant degrees.
   - In Degrees mode, `sin(π/2)` gets a note that π/2 is only 1.57°, in case you meant a right angle.
-- **The calculus chapters always use radians**, and say so on the page. Rules like
+- **Derivatives, Integrals and Limits always use radians**, and say so on the page. Rules like
   d/dx sin x = cos x are only true when x is in radians.
 
 ## 2.6 Other conveniences
 
 | Feature | How it helps |
 |---|---|
-| **Press Enter** to calculate | No need to click the seal every time. |
-| **"Erase the slate"** | Clears all the boxes at once. |
-| **Mode buttons** | Some chapters have options, e.g. Algebra: *Solve / Simplify / Expand / Factor*. Switching mode recalculates immediately. |
-| **Examples per mode** | In Algebra, each mode has its own example, so switching modes always shows something useful. |
-| **Hints** | Each chapter shows a short hint under the keypad (e.g. "Bounds may be numbers, π/2, or ∞"). |
-| **Friendly errors** | If something goes wrong, an **"Erratum"** page explains it in plain words and shows an example of correct input. |
-| **Works on phones** | On narrow screens the two pages stack on top of each other. Long formulas scroll sideways inside their line instead of breaking the page. |
-| **Accessible** | Keys and buttons have readable labels for screen readers, and every button can be reached with the keyboard. |
-| **Private** | All maths happens in your own browser — nothing you type is sent anywhere. |
+| **Remembers you** | The last topic, the angle setting and how you like to see steps. |
+| **Works on phones** | Everything stacks in one column. Long formulas scroll sideways inside their own line. |
+| **Accessible** | Every button and the graph work from the keyboard, and have labels for screen readers. |
+| **Private** | All the maths happens in your own browser. Nothing you type is sent anywhere. |
 
 ---
 
-## 2.7 Error messages
-
-Some examples of what the calculator tells you when it cannot help:
+## 2.7 Messages
 
 | You type | It says |
 |---|---|
-| `x + 1` in Arithmetic | Arithmetick admitteth no unknown quantities ("x"). Turn to Liber II, De Algebra. |
-| `2*(3+` | The expression could not be read: Unexpected end of expression. |
-| A definite integral without bounds | Both bounds of the definite integral must be given. |
-| ∫₋₁¹ 1/x² dx | The integrand is unbounded or undefined upon the interval; the integral is improper and may diverge. |
-| `x^2 = 4` in Simplify mode | An equation is to be solved, not simplified — choose "Solve", or remove the sign "=". |
+| `x + 1` in Arithmetic | Arithmetic works with numbers only, and this has the letter "x". Use Algebra for letters. |
+| `2*(3+` | That can't be read. Check for a missing bracket or symbol. |
+| `t^2` with the variable set to x | This function uses "t", not "x". Change the variable to t. |
+| A definite integral with a limit missing | Fill in both limits, from and to. |
+| `x^2 = 4` under Simplify | This is an equation, so choose "Solve". For the other options, remove the equals sign. |
 
 ---
 
@@ -170,4 +163,4 @@ Some examples of what the calculator tells you when it cannot help:
 | 5 factorial | `5!` |
 | an equation | `x^2 - 5x + 6 = 0` |
 
-In Arithmetic and Algebra, angles follow the **Degrees / Radians** switch (see 2.5a). In the calculus chapters they are always in radians.
+In Arithmetic and Algebra, angles follow the **Degrees / Radians** switch (see 2.5a). In the other topics they are always in radians.

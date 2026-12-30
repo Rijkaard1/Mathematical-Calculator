@@ -1,6 +1,6 @@
-// Liber II — simplify, expand, factor and solve.
+// Algebra: simplify, expand, factor and solve.
 import nerdamer from 'nerdamer'
-import { math, normalize, cleanVar, tex, parse, valueOf, fmt, hasVar, TRIG, INVERSE_TRIG, ReckoningError } from './common.js'
+import { math, normalize, cleanVar, tex, parse, valueOf, fmt, hasVar, numericFn, angleScope, TRIG, INVERSE_TRIG, MathError } from './common.js'
 
 // A letter must not come just before (so "asin" is not read as "sin"), but a digit may ("2sin").
 const TRIG_CALL = /(^|[^a-zA-Z])(sin|cos|tan|sec|csc|cot|asin|acos|atan)\s*\(/
@@ -44,27 +44,52 @@ function degreesToRadians(side) {
 
 function splitEquation(src) {
   const parts = src.split('=')
-  if (parts.length > 2) throw new ReckoningError('An equation may have but one sign of equality.')
+  if (parts.length > 2) throw new MathError('An equation can only have one equals sign.')
   return parts.map((p) => p.trim())
 }
 
 function run(op, s) {
   try {
     return nerdamer(`${op}(${s})`).toString()
-  } catch (e) {
-    throw new ReckoningError(`The ${op} could not be performed: ${e.message}`)
+  } catch {
+    throw new MathError(`The calculator couldn’t ${op} this. Check how it is typed.`)
   }
 }
 
-export function algebra({ expr, var: rawVar }, mode = 'Simplify', angle = 'rad') {
+export function algebra(values, mode = 'Simplify', angle = 'rad') {
+  const out = work(values, mode, angle)
+  const graph = graphOf(normalize(values.expr, angle), mode, values.var, angle, out.roots)
+  return { given: out.given, steps: out.steps, result: out.result, graph }
+}
+
+/** Both sides of an equation, or the expression itself, as something to draw. */
+function graphOf(src, mode, rawVar, angle, roots = []) {
+  try {
+    const sides = src.split('=').map((s) => s.trim())
+    const names = [...new Set(sides.flatMap((s) => math.parse(s).filter((n) => n.isSymbolNode && !math[n.name]).map((n) => n.name)))]
+    if (names.length !== 1) return undefined
+    const [v] = names
+    if (mode === 'Solve' && v !== cleanVar(rawVar)) return undefined
+    const scope = angleScope(angle)
+    const [left, right] = sides.map((s) => numericFn(s, v, scope))
+    const flat = !right || sides[1] === '0'
+    const curves = [{ f: left, label: flat ? 'f' : 'left side' }]
+    if (!flat) curves.push({ f: right, label: 'right side', second: true })
+    const points = roots.filter(Number.isFinite).map((x) => ({ x, y: left(x) })).filter((p) => Number.isFinite(p.y))
+    return { curves, v, points, degrees: angle === 'deg' && TRIG_CALL.test(src) }
+  } catch {
+    return undefined
+  }
+}
+
+function work({ expr, var: rawVar }, mode, angle) {
   const src = normalize(expr, angle)
-  if (!src) throw new ReckoningError('The slate is empty; inscribe an expression first.')
+  if (!src) throw new MathError('Type an expression or equation first, for example x^2 - 5x + 6 = 0.')
 
   if (mode === 'Solve') return solve(src, cleanVar(rawVar), angle)
 
   if (src.includes('=')) {
-    const verb = { Simplify: 'simplified', Expand: 'expanded', Factor: 'factored' }[mode] || 'simplified'
-    throw new ReckoningError(`An equation is to be solved, not ${verb} — choose “Solve”, or remove the sign “=”.`)
+    throw new MathError('This is an equation, so choose “Solve”. For the other options, remove the equals sign.')
   }
   const original = parse(src).toString()
   const given = tex(original)
@@ -74,8 +99,8 @@ export function algebra({ expr, var: rawVar }, mode = 'Simplify', angle = 'rad')
     return {
       given,
       steps: [
-        { note: 'Every product is multiplied out, and every power unfolded, by the distributive law', tex: `a(b+c) = ab + ac` },
-        { note: 'Like terms being gathered together', tex: tex(r) },
+        { title: 'Multiply out the brackets', why: 'Everything in one bracket multiplies everything in the next.', tex: ['a(b+c) = ab + ac'] },
+        { title: 'Collect like terms', why: 'Terms with the same letters and powers add together.', tex: [tex(r)] },
       ],
       result: tex(r),
     }
@@ -85,11 +110,11 @@ export function algebra({ expr, var: rawVar }, mode = 'Simplify', angle = 'rad')
     const expanded = run('expand', src)
     const r = run('factor', src)
     const steps = []
-    if (expanded !== original) steps.push({ note: 'First the expression is laid out in full', tex: tex(expanded) })
+    if (expanded !== original) steps.push({ title: 'Multiply it out', why: 'It is easier to spot factors when everything is written out.', tex: [tex(expanded)] })
     steps.push(
       r === expanded
-        ? { note: 'No common factor nor rational root is found; the expression is irreducible' }
-        : { note: 'Common factors and rational roots being sought out, it is resolved into factors', tex: tex(r) },
+        ? { title: 'It doesn’t factor', why: 'There is no common factor and no whole number or fraction that makes it 0.', tex: [] }
+        : { title: 'Write it as factors', why: 'Take out common factors, then look for numbers that make the expression 0. Each one gives a factor.', tex: [tex(r)] },
     )
     return { given, steps, result: tex(r) }
   }
@@ -97,9 +122,9 @@ export function algebra({ expr, var: rawVar }, mode = 'Simplify', angle = 'rad')
   // Simplify
   const r = run('simplify', src)
   const steps = []
-  if (r === original) steps.push({ note: 'The expression standeth already in its simplest form' })
+  if (r === original) steps.push({ title: 'Nothing to simplify', why: 'This is already as simple as it gets.', tex: [] })
   else {
-    steps.push({ note: 'Like terms are combined, common factors cancelled, and known identities applied', tex: tex(r) })
+    steps.push({ title: 'Simplify', why: 'Collect like terms, cancel anything the top and bottom share, and use known identities.', tex: [tex(r)] })
   }
   const n = valueOf(r)
   const result = Number.isFinite(n) && !/^-?\d+$/.test(r) ? `${tex(r)} \\approx ${fmt(n)}` : tex(r)
@@ -108,14 +133,14 @@ export function algebra({ expr, var: rawVar }, mode = 'Simplify', angle = 'rad')
 
 function solve(src, v, angle = 'rad') {
   const [lhs, rhs = '0'] = splitEquation(src)
-  if (!lhs) throw new ReckoningError('The left side of the equation is empty.')
+  if (!lhs) throw new MathError('The left side of the equation is empty.')
   const zero = rhs === '0' ? lhs : `(${lhs})-(${rhs})`
-  if (!hasVar(zero, v)) throw new ReckoningError(`The unknown “${v}” appeareth nowhere in the equation.`)
+  if (!hasVar(zero, v)) throw new MathError(`There is no “${v}” in this equation. Check the letter you are solving for.`)
 
   const given = `${tex(lhs)} = ${tex(rhs)}`
   const steps = []
 
-  // A trigonometric equation: solved directly, measuring angles as the reader chose.
+  // A trigonometric equation: solved directly, measuring angles as the student chose.
   if (TRIG_CALL.test(src)) return solveTrig(lhs, rhs, v, angle, given)
 
   let standard
@@ -124,14 +149,14 @@ function solve(src, v, angle = 'rad') {
   } catch {
     standard = parse(zero).toString()
   }
-  if (rhs !== '0') steps.push({ note: 'All terms being brought to one side', tex: `${tex(standard)} = 0` })
+  if (rhs !== '0') steps.push({ title: 'Bring everything to one side', why: 'It is easier to solve when one side is 0.', tex: [`${tex(standard)} = 0`] })
 
   let factored = false
   try {
     const f = nerdamer(`factor(${standard})`).toString()
     if (f !== standard && /\)\s*\*|\*\s*\(|\)\^/.test(f)) {
-      steps.push({ note: 'The polynomial is resolved into factors', tex: `${tex(f)} = 0` })
-      steps.push({ note: 'A product vanisheth only when one of its factors vanisheth' })
+      steps.push({ title: 'Factor it', why: 'Look for numbers that make the left side 0.', tex: [`${tex(f)} = 0`] })
+      steps.push({ title: 'Set each factor to 0', why: 'A product is 0 only when one of its factors is 0.', tex: [] })
       factored = true
     }
   } catch {
@@ -152,8 +177,8 @@ function solve(src, v, angle = 'rad') {
   let roots
   try {
     roots = nerdamer.solve(src.includes('=') ? src : `${src}=0`, v)
-  } catch (e) {
-    throw new ReckoningError(`The equation could not be solved: ${e.message}`)
+  } catch {
+    throw new MathError('This equation couldn’t be solved. Check how it is typed.')
   }
   const list = roots
     .toString()
@@ -163,8 +188,13 @@ function solve(src, v, angle = 'rad') {
     .filter(Boolean)
 
   if (!list.length) {
-    steps.push({ note: 'No value of the unknown satisfieth the equation' })
+    steps.push({ title: 'No solution', why: `No value of ${v} makes both sides equal.`, tex: [] })
     return { given, steps, result: '\\text{No solution}' }
+  }
+
+  if (list[0] === 'all') {
+    steps.push({ title: 'Both sides are the same', why: `Whatever ${v} is, the two sides are equal.`, tex: [] })
+    return { given, steps, result: `\\text{Every value of } ${v} \\text{ works}` }
   }
 
   const real = list.filter((r) => !isComplexRoot(r))
@@ -172,27 +202,28 @@ function solve(src, v, angle = 'rad') {
 
   const shown = real.map((r) => {
     const n = valueOf(r)
+    if (isDecimal(r)) return `${v} \\approx ${fmt(n)}`
     // nerdamer writes "any whole number" as _n; show it as a plain n.
     const exact = tex(r.replace(/_n/g, "n"))
     const approx = Number.isFinite(n) && !/^-?\d+$/.test(r) ? ` \\approx ${fmt(n)}` : ''
     return `${v} = ${exact}${approx}`
   })
-  shown.push(...pairConjugates(complex).map((c) => `${v} = ${c}`))
+  shown.push(...pairConjugates(complex).map((c) => (c.startsWith('\\approx') ? `${v} ${c}` : `${v} = ${c}`)))
+  if (list.some(isDecimal)) steps.push({ title: 'Find the solutions as decimals', why: 'There is no exact formula to use here, so the calculator homes in on each solution numerically.', tex: [] })
 
-  if (list.some((r) => /_n/.test(r))) steps.push({ note: 'Here n standeth for any whole number' })
+  if (list.some((r) => /_n/.test(r))) steps.push({ title: 'About n', why: 'n can be any whole number, so there are endlessly many solutions.', tex: [] })
   if (complex.length && !explainedImaginary) {
     steps.push({
-      note: real.length
-        ? 'Some roots lie not among the real numbers but among the imaginary, where'
-        : 'No real number satisfieth the equation; its roots lie among the imaginary numbers, where',
-      tex: 'i = \\sqrt{-1}, \\qquad i^2 = -1',
+      title: 'Use imaginary numbers',
+      why: real.length ? 'Some of the solutions are not real numbers. They use i, the square root of −1.' : 'No real number works, so the solutions use i, the square root of −1.',
+      tex: ['i = \\sqrt{-1} \\qquad i^2 = -1'],
     })
   }
   if (complex.length) {
-    steps.push({ note: 'Imaginary roots of an equation with real coefficients come in conjugate pairs, a + bi and a − bi' })
+    steps.push({ title: 'They come in pairs', why: 'If a + bi is a solution, then so is a − bi.', tex: [] })
   }
 
-  return { given, steps, result: joinRoots(shown) }
+  return { given, steps, result: joinRoots(shown), roots: real.map(valueOf) }
 }
 
 // ───────────── Trigonometric equations ─────────────
@@ -206,25 +237,26 @@ function solveTrig(lhs, rhs, v, angle, given) {
     try {
       l = degreesToRadians(lhs)
       r = degreesToRadians(rhs)
-    } catch (e) {
-      throw new ReckoningError(`The expression could not be read: ${e.message}`)
+    } catch {
+      throw new MathError('That can’t be read. Check for a missing bracket or symbol.')
     }
     equation = `${l}=${r}`
     steps.push({
-      note: 'Angles being measured in degrees, each angle θ is read as θ · π/180 radians',
-      tex: `${tex(l)} = ${tex(r)}`,
+      title: 'Change degrees to radians',
+      why: 'Multiply each angle by π/180.',
+      tex: [`${tex(l)} = ${tex(r)}`],
     })
   } else {
-    steps.push({ note: 'Angles being measured in radians, the equation is solved as it standeth' })
+    steps.push({ title: 'Undo the trig function', why: 'Angles are set to radians. Use the inverse function to get the angle on its own.', tex: [] })
   }
 
   let roots
   try {
     roots = nerdamer.solve(equation, v).toString()
-  } catch (e) {
-    throw new ReckoningError(`The equation could not be solved: ${e.message}`)
+  } catch {
+    throw new MathError('This equation couldn’t be solved. Check how it is typed.')
   }
-  // Keep only real solutions: sin(x) = 2 yieldeth arcsin(2), which is no real angle.
+  // Keep only real solutions: sin(x) = 2 gives arcsin(2), which is not a real angle.
   const isReal = (r) => {
     try {
       return Number.isFinite(valueOf(nerdamer(r, { _n: 0 }).toString()))
@@ -240,15 +272,15 @@ function solveTrig(lhs, rhs, v, angle, given) {
   const list = found.filter(isReal)
   if (!list.length) {
     steps.push({
-      note: found.length
-        ? 'But the sine and cosine never pass beyond −1 and 1, so no real angle satisfieth the equation'
-        : 'No angle satisfieth the equation',
+      title: 'No real solution',
+      why: found.length ? 'Sine and cosine never go above 1 or below −1, so no real angle works.' : 'No angle makes both sides equal.',
+      tex: [],
     })
     return { given, steps, result: '\\text{No real solution}' }
   }
 
   const periodic = list.some((r) => /_n/.test(r))
-  // The unknown is an angle only when it standeth inside sin, cos, …; in asin(x) = 30 it is a ratio.
+  // The unknown is an angle only when it is inside sin, cos, …; in asin(x) = 30 it is a ratio.
   const unknownIsAngle = deg && FORWARD_TRIG_CALL.test(`${lhs}=${rhs}`)
   const shown = list.map((r) => {
     let s = r
@@ -267,9 +299,11 @@ function solveTrig(lhs, rhs, v, angle, given) {
 
   if (periodic) {
     steps.push({
-      note: deg
-        ? 'The sine and cosine repeat every 360°, and the tangent every 180°; here n standeth for any whole number'
-        : 'The sine and cosine repeat every 2π, and the tangent every π; here n standeth for any whole number',
+      title: 'Add the repeats',
+      why: deg
+        ? 'Sine and cosine repeat every 360°, and tangent every 180°. n can be any whole number.'
+        : 'Sine and cosine repeat every 2π, and tangent every π. n can be any whole number.',
+      tex: [],
     })
   }
   return { given, steps, result: joinRoots(shown) }
@@ -279,10 +313,13 @@ function solveTrig(lhs, rhs, v, angle, given) {
 function joinRoots(shown) {
   const length = shown.join('').replace(/\\[a-z]+|[{}]/g, '').length
   if (shown.length < 2 || length <= 26) return shown.join(',\\quad ')
-  return `\\begin{gathered}${shown.join(' \\\\ ')}\\end{gathered}`
+  return `\\begin{aligned}${shown.map((s) => `&${s}`).join(' \\\\[4pt] ')}\\end{aligned}`
 }
 
 // ───────────── Imaginary roots ─────────────
+
+/** Long digits over long digits: a decimal found numerically, not an exact answer. */
+const isDecimal = (r) => /\d{13,}/.test(r)
 
 const isComplexRoot = (r) => /(^|[^a-zA-Z_])i([^a-zA-Z_]|$)/.test(r) && !/_n/.test(r)
 
@@ -323,6 +360,10 @@ function pairConjugates(roots) {
     } else {
       exact = `${head}${r.imV < 0 ? '-' : reZero ? '' : '+'} ${imTex(b)}`
     }
+    if (isDecimal(r.re) || isDecimal(r.im)) {
+      out.push(`\\approx ${reZero ? '' : `${fmt(r.reV)} `}${mate >= 0 ? '\\pm' : r.imV < 0 ? '-' : '+'} ${fmt(Math.abs(r.imV))}i`)
+      return
+    }
     const tidy = plain(r.re) && plain(b)
     const sign = mate >= 0 ? '\\pm' : r.imV < 0 ? '-' : '+'
     const approx = tidy ? '' : ` \\approx ${reZero ? '' : `${fmt(r.reV)} `}${sign} ${fmt(Math.abs(r.imV))}i`
@@ -345,24 +386,31 @@ function quadraticSteps(poly, v) {
   const d = valueOf(disc)
   const steps = [
     {
-      note: 'By the formula for the quadratic',
-      tex: `${v} = \\dfrac{-b \\pm \\sqrt{\\Delta}}{2a}, \\quad \\Delta = b^2 - 4ac, \\quad a = ${tex(a)},\\; b = ${tex(b)},\\; c = ${tex(c)}`,
+      title: 'Use the quadratic formula',
+      why: 'It doesn’t factor neatly, so use the formula. Read a, b and c off the equation.',
+      tex: [`${v} = \\dfrac{-b \\pm \\sqrt{\\Delta}}{2a}, \\quad \\Delta = b^2 - 4ac`, `a = ${tex(a)} \\qquad b = ${tex(b)} \\qquad c = ${tex(c)}`],
     },
-    { note: 'The discriminant is', tex: `\\Delta = \\left(${tex(b)}\\right)^2 - 4\\left(${tex(a)}\\right)\\left(${tex(c)}\\right) = ${tex(disc)}` },
+    { title: 'Work out the discriminant', why: 'Its sign tells you how many real solutions there are.', tex: [`\\Delta = \\left(${tex(b)}\\right)^2 - 4\\left(${tex(a)}\\right)\\left(${tex(c)}\\right) = ${tex(disc)}`] },
   ]
   if (d < 0) {
     const root = nerdamer(`sqrt(${neg(disc)})`).toString()
     steps.push({
-      note: 'The discriminant being negative, no real number satisfieth the equation. Its square root is imaginary',
-      tex: `\\sqrt{${tex(disc)}} = \\sqrt{${tex(neg(disc))}}\\cdot\\sqrt{-1} = ${imTex(root)}, \\qquad i^2 = -1`,
+      title: 'Take its square root',
+      why: 'The discriminant is negative, so there are no real solutions. Its square root uses i.',
+      tex: [`\\sqrt{${tex(disc)}} = \\sqrt{${tex(neg(disc))}}\\cdot\\sqrt{-1} = ${imTex(root)}, \\qquad i^2 = -1`],
     })
     steps.push({
-      note: 'Whence',
-      tex: `${v} = \\dfrac{${tex(neg(b))} \\pm ${imTex(root)}}{${tex(nerdamer(`2*(${a})`).toString())}}`,
+      title: 'Put it into the formula',
+      why: 'The ± gives the two solutions.',
+      tex: [`${v} = \\dfrac{${tex(neg(b))} \\pm ${imTex(root)}}{${tex(nerdamer(`2*(${a})`).toString())}}`],
     })
     return { steps, imaginary: true }
   }
-  if (d === 0) steps.push({ note: 'The discriminant being nothing, the two roots coincide' })
-  else steps.push({ note: 'The discriminant being positive, there are two real roots' })
+  const plug = `${v} = \\dfrac{${tex(neg(b))} \\pm \\sqrt{${tex(disc)}}}{${tex(nerdamer(`2*(${a})`).toString())}}`
+  steps.push({
+    title: 'Put it into the formula',
+    why: d === 0 ? 'The discriminant is 0, so both solutions are the same.' : 'The discriminant is positive, so there are two real solutions, one for + and one for −.',
+    tex: [plug],
+  })
   return { steps, imaginary: false }
 }
