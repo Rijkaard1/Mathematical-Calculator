@@ -140,6 +140,28 @@ function fresnel(x) {
 export const FresnelS = (x) => fresnel(x)[0]
 export const FresnelC = (x) => fresnel(x)[1]
 
+/** The gamma function (Lanczos), which extends factorials: Γ(n) = (n − 1)! */
+export function Gamma(x) {
+  if (x < 0.5) return Math.PI / (Math.sin(Math.PI * x) * Gamma(1 - x))
+  if (Number.isInteger(x) && x < 23) {
+    let r = 1
+    for (let i = 2; i < x; i++) r *= i
+    return r
+  }
+  const c = [0.99999999999980993, 676.5203681218851, -1259.1392167224028, 771.32342877765313, -176.61502916214059, 12.507343278686905, -0.13857109526572012, 9.9843695780195716e-6, 1.5056327351493116e-7]
+  const y = x - 1
+  const t = y + 7.5
+  return Math.sqrt(2 * Math.PI) * t ** (y + 0.5) * Math.exp(-t) * c.slice(1).reduce((s, k, i) => s + k / (y + i + 1), c[0])
+}
+
+/** The Riemann zeta function for x > 1. */
+export function zeta(x) {
+  const n = 30
+  let s = 0
+  for (let k = 1; k < n; k++) s += k ** -x
+  return s + n ** (1 - x) / (x - 1) + n ** -x / 2 + (x * n ** (-x - 1)) / 12 - (x * (x + 1) * (x + 2) * n ** (-x - 3)) / 720 + (x * (x + 1) * (x + 2) * (x + 3) * (x + 4) * n ** (-x - 5)) / 30240
+}
+
 /** The dilogarithm, −∫₀ˣ ln(1 − t)/t dt. */
 export function Li2(x) {
   if (x > 1) return NaN

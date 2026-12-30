@@ -130,6 +130,27 @@ export function trigFraction(f, v, c, attempt) {
   return null
 }
 
+/** (cos x + sin x)·R(sin x cos x): let u be sin x − cos x, because u² = 1 − 2 sin x cos x. */
+export function sinMinusCos(f, v, c, attempt) {
+  const x = sym(v)
+  const [s, k] = [fn('sin', x), fn('cos', x)]
+  for (const [u, du, way] of [[sub(s, k), add(k, s), ONE], [add(s, k), sub(k, s), MINUS]]) {
+    const q = S.tidy(div(S.factorOut(toSinCos(f)), du))
+    const name = fresh(f, v)
+    const product = mul(way, HALF, sub(ONE, sq(sym(name)))) // sin x cos x
+    const g = S.rewrite(q, (y) => {
+      if (y.k !== '*' || !y.a.some((p) => S.same(p, s)) || !y.a.some((p) => S.same(p, k))) return undefined
+      return mul(product, ...y.a.filter((p) => !S.same(p, s) && !S.same(p, k)))
+    })
+    if (has(g, v)) continue
+    const r = attempt(S.tidy(g), name, c)
+    if (!r) continue
+    const F = S.subst(r.F, name, u)
+    return { F, steps: [step(`Substitute ${name} = ${way === ONE ? 'sin − cos' : 'sin + cos'}`, 'Its derivative is on top, and squaring it gives the product sin x cos x.', `${name} = ${tex(u)} \\qquad d${name} = \\left(${tex(du)}\\right)d${v}`, `${tex(mul(s, k))} = ${tex(product)}`), step(`Rewrite it with ${name}`, 'No trig is left.', `${Int(f, v)} = ${Int(S.tidy(g), name)}`), ...r.steps, step(`Change back to ${v}`, `Put the trig back in place of ${name}.`, eq(f, v, F))] }
+  }
+  return null
+}
+
 /** u = tan x when roots or huge powers are involved: every sine and cosine becomes a power of u and 1 + u². */
 export function tangent(f, v, c, attempt) {
   const g = angles(f, v)
@@ -987,6 +1008,12 @@ export function forms(f, v) {
     const [sa, ca, sb, cb] = [fn('sin', a), fn('cos', a), fn('sin', b), fn('cos', b)]
     return x.name === 'sin' ? add(mul(sa, cb), mul(ca, sb)) : sub(mul(ca, cb), mul(sa, sb))
   }))), 'Use the angle sum formulas', 'Opening up the sum inside lets parts cancel.')
+  // Double angles next to something that isn't a plain sine or cosine
+  offer(safe(() => S.rewrite(f, (x) => {
+    if (x.k !== 'f' || !['sin', 'cos'].includes(x.name) || x.a.k !== '*' || !S.same(x.a, mul(TWO, sym(v)))) return undefined
+    const [s, k] = [fn('sin', sym(v)), fn('cos', sym(v))]
+    return x.name === 'sin' ? mul(TWO, s, k) : sub(sq(k), sq(s))
+  })), 'Use the double angle formula', 'This puts every angle in terms of the same variable.')
   // Logs of products and powers; f^g as an exponential
   const openLogs = (x) => S.rewrite(x, (y) => {
     if (y.k === 'f' && y.name === 'log') {

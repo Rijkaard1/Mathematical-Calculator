@@ -132,7 +132,8 @@ function standard(f, v) {
  * writing it; only then answers that need a named function such as erf.
  * `where` lists parts that the answer takes to be positive.
  */
-export function solve(f, v) {
+export function solve(f, v, time = 8000) {
+  const stop = performance.now() + time
   const ways = [{ f, where: [] }, ...(safe(() => M.forms(f, v)) ?? [])]
   // Short answers win; an answer that assumes something is positive has to be clearly shorter.
   const cost = (r) => S.size(r.F) + (r.where?.length ? 6 : 0) + r.steps.length / 4
@@ -151,8 +152,9 @@ export function solve(f, v) {
     }
     // Look for short solutions first, then for longer ones if there is nothing neat.
     for (const [max, left] of [[3, 500], [6, 1000], [16, 2500]]) {
-      const fresh = () => ({ depth: 0, max, budget: { left }, failed: new Map(), parts: 0, path: [], special, reverse: { left: 5 } })
+      const fresh = () => ({ depth: 0, max, budget: { left }, failed: new Map(), parts: 0, path: [], stop, special, reverse: { left: 5 } })
       for (const way of ways) {
+        if (performance.now() > stop) return best
         offer(attempt(way.f, v, fresh()), way)
         if (best && cost(best) < 12) return best
       }
@@ -167,7 +169,7 @@ export function solve(f, v) {
 }
 
 function attempt(f, v, c) {
-  if (c.depth > c.max || c.budget.left-- < 0) return null
+  if (c.depth > c.max || c.budget.left-- < 0 || performance.now() > c.stop) return null
   const id = `${v}|${key(f)}`
   // Not worth another look unless there is now more room to search than last time.
   if (c.failed.has(id) && c.failed.get(id) <= c.depth) return null
@@ -201,7 +203,7 @@ function simplifyFraction(f, v, c) {
   return identity(f, g, v, c, 'Simplify the fraction', 'Write it as one fraction and cancel anything the top and bottom share.')
 }
 
-const RULES = [constant, (f, v) => standard(f, v), special, constantOut, splitSum, substituteBracket, multiplyOutPowers, trigPowers, trigProducts, M.secantPowers, M.matchingAngles, rational, M.quadraticPower, (f, v, c) => substituteInner(f, v, c), rootOfSquares, M.trigFraction,
+const RULES = [constant, (f, v) => standard(f, v), special, constantOut, splitSum, substituteBracket, multiplyOutPowers, trigPowers, trigProducts, M.secantPowers, M.matchingAngles, rational, M.quadraticPower, (f, v, c) => substituteInner(f, v, c), rootOfSquares, M.sinMinusCos, M.trigFraction,
   M.rootOfQuadratic, byParts, substituteLinear, squareOverRoot, repeatedSquare, M.rationalise, M.wholeRoot, M.rootOfVariable, M.tangent,
   splitTanh, multiplyOut, M.reverse, M.hyperbolic, simplifyFraction]
 

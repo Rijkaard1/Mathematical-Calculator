@@ -49,6 +49,10 @@ export const isInt = (x) => x.k === 'n' && x.d === 1
 export const sym = (name) => ({ k: 's', name })
 export const E = sym('e')
 export const PI = sym('pi')
+/** Catalan's constant and Euler's constant, under names nobody can type by accident. */
+export const CATALAN = sym('_G')
+export const EULER = sym('_g')
+const CONSTANTS = { e: Math.E, pi: Math.PI, _G: 0.915965594177219, _g: 0.5772156649015329 }
 
 /** A string that is the same for equal expressions, whatever order they were typed in. */
 export function key(x) {
@@ -225,6 +229,7 @@ export function pow(b, e) {
 // Exact sines of k·π/12, for the angles students know by heart.
 const SIN12 = () => ({
   0: ZERO, 2: HALF, 3: div(sqrt(TWO), TWO), 4: div(sqrt(num(3)), TWO), 6: ONE,
+  1: div(sub(sqrt(num(6)), sqrt(TWO)), num(4)), 5: div(add(sqrt(num(6)), sqrt(TWO)), num(4)), 7: div(add(sqrt(num(6)), sqrt(TWO)), num(4)), 11: div(sub(sqrt(num(6)), sqrt(TWO)), num(4)),
   8: div(sqrt(num(3)), TWO), 9: div(sqrt(TWO), TWO), 10: HALF, 12: ZERO,
 })
 
@@ -261,6 +266,25 @@ export function fn(name, a) {
   if (ODD.includes(name) && (a.k === '*' || a.k === 'n') && isNegative(a)) return neg(fn(name, neg(a)))
   if (EVEN.includes(name) && (a.k === '*' || a.k === 'n') && isNegative(a)) return fn(name, neg(a))
 
+  // sin(arccos u) = √(1 − u²) and so on
+  if (a.k === 'f' && ['asin', 'acos', 'atan'].includes(a.name) && ['sin', 'cos', 'tan'].includes(name)) {
+    if (a.name === `a${name}`) return a.a
+    if (a.name !== 'atan' && name !== 'tan') return pow(sub(ONE, pow(a.a, TWO)), HALF)
+  }
+  // The sign of a plain number is known.
+  if (name === 'abs' && !hasLetters(a)) {
+    const y = evaluate(a)
+    if (Number.isFinite(y) && Math.abs(y) > 1e-9) return y > 0 ? a : neg(a)
+  }
+
+  // tan of π/12 and π/8 and their relatives
+  if (name === 'tan' && a.k === '*' && a.a.length === 2 && a.a[1].k === 's' && a.a[1].name === 'pi') {
+    const k = (((a.a[0].n * 24) / a.a[0].d) % 24 + 24) % 24
+    const known = { 2: sub(TWO, sqrt(num(3))), 3: sub(sqrt(TWO), ONE), 9: add(sqrt(TWO), ONE), 10: add(TWO, sqrt(num(3))) }
+    if (known[k]) return known[k]
+    if (known[24 - k]) return neg(known[24 - k])
+  }
+
   const t = twelfths(a)
   if (t !== null && ['sin', 'cos', 'tan', 'sec', 'csc', 'cot'].includes(name)) {
     const s = exactSin(t)
@@ -274,12 +298,17 @@ export function fn(name, a) {
   if (['asin', 'acos', 'atan'].includes(name) && !hasLetters(a)) {
     const x = evaluate(a)
     const y = { asin: Math.asin, acos: Math.acos, atan: Math.atan }[name](x)
-    const k = (y * 12) / Math.PI
+    const k = (y * 24) / Math.PI
     // sin(asin x) must give x back exactly for the angle to be exact.
-    if (Math.abs(k - Math.round(k)) < 1e-12) return mul(num(Math.round(k), 12), PI)
+    if (Math.abs(k - Math.round(k)) < 1e-12) return mul(num(Math.round(k), 24), PI)
   }
   if (['sinh', 'tanh', 'asinh', 'atanh', 'erf', 'erfi', 'Si', 'li', 'FresnelS', 'FresnelC', 'Li2'].includes(name) && isNum(a, 0)) return ZERO
   if (name === 'cosh' && isNum(a, 0)) return ONE
+  if (name === 'Li2' && a.k === 'n') {
+    if (isNum(a, 1)) return div(pow(PI, TWO), num(6))
+    if (isNum(a, -1)) return div(pow(PI, TWO), num(-12))
+    if (key(a) === '1/2') return sub(div(pow(PI, TWO), num(12)), div(pow(fn('log', TWO), TWO), TWO))
+  }
   return { k: 'f', name, a }
 }
 
@@ -289,10 +318,10 @@ export const kids = (x) => (x.k === '+' || x.k === '*' ? x.a : x.k === '^' ? [x.
 
 export const has = (x, v) => (x.k === 's' ? x.name === v : kids(x).some((c) => has(c, v)))
 
-const hasLetters = (x) => (x.k === 's' ? !['e', 'pi'].includes(x.name) : kids(x).some(hasLetters))
+const hasLetters = (x) => (x.k === 's' ? !(x.name in CONSTANTS) : kids(x).some(hasLetters))
 
 /** Every letter used, apart from the constants. */
-export const letters = (x) => (x.k === 's' ? (['e', 'pi'].includes(x.name) ? [] : [x.name]) : kids(x).flatMap(letters))
+export const letters = (x) => (x.k === 's' ? (x.name in CONSTANTS ? [] : [x.name]) : kids(x).flatMap(letters))
 
 export const size = (x) => 1 + kids(x).reduce((s, c) => s + size(c), 0)
 
@@ -326,7 +355,7 @@ export const usesNamed = (x) => (x.k === 'f' && NAMED.includes(x.name)) || kids(
 /** The value of an expression as a number, given values for its letters. */
 export function evaluate(x, at = {}) {
   if (x.k === 'n') return x.n / x.d
-  if (x.k === 's') return x.name === 'e' ? Math.E : x.name === 'pi' ? Math.PI : (at[x.name] ?? NaN)
+  if (x.k === 's') return CONSTANTS[x.name] ?? at[x.name] ?? NaN
   if (x.k === '+') return x.a.reduce((s, c) => s + evaluate(c, at), 0)
   if (x.k === '*') return x.a.reduce((s, c) => s * evaluate(c, at), 1)
   if (x.k === 'f') return FNS[x.name](evaluate(x.a, at))
@@ -349,6 +378,8 @@ function compare(f, g, v, where) {
   let compared = 0
   // Numbers in the hundreds overflow at ordinary points; these only show anything close to 0 or 1.
   const near1 = /\d{3,}/.test(key(f)) ? [0.9993, 1.0004, -1.0003, 0.0004, 0.0011] : []
+  // Something like e^(−(x − 2024)²) is only alive near the numbers in it.
+  for (const m of [...new Set(`${key(f)} ${key(g)}`.match(/\d{2,5}/g) ?? [])].map(Number).filter((q) => q >= 20 && q < 1e5).slice(0, 6)) near1.push(m - 0.37, m + 0.41)
   // Any other letters (as in ax² + b) are given fixed values.
   const others = Object.fromEntries([...new Set([...letters(f), ...letters(g)])].map((l, i) => [l, 1.3 + 0.7 * i]))
   for (const p of [0.37, 0.81, 1.29, 1.93, 2.47, 3.3, 5.1, -0.53, -1.71, -2.9, 0.17, 1.13, 1.61, ...near1]) {
@@ -476,7 +507,7 @@ export function fraction(x) {
     if (f.k === 'n') {
       top.push(num(f.n))
       bottom.push(num(f.d))
-    } else if (f.k === '^' && coef(f.e)[0].n < 0 && f.e.k !== '+' && !same(f.b, E)) bottom.push(pow(f.b, neg(f.e)))
+    } else if (f.k === '^' && coef(f.e)[0].n < 0 && f.e.k !== '+' && (!same(f.b, E) || f.e.k === 'n')) bottom.push(pow(f.b, neg(f.e)))
     else top.push(f)
   }
   return [mul(...top), mul(...bottom)]
@@ -726,7 +757,7 @@ const NAMES = {
   log: '\\ln', log10: '\\log_{10}', asin: '\\arcsin', acos: '\\arccos', atan: '\\arctan',
   sec: '\\sec', csc: '\\csc', cot: '\\cot',
   asinh: '\\operatorname{arsinh}', acosh: '\\operatorname{arcosh}', atanh: '\\operatorname{artanh}',
-  FresnelS: 'S', FresnelC: 'C', Li2: '\\operatorname{Li}_2',
+  Gamma: '\\Gamma', zeta: '\\zeta', FresnelS: 'S', FresnelC: 'C', Li2: '\\operatorname{Li}_2',
   ...Object.fromEntries(['erf', 'erfi', 'Si', 'Ci', 'Ei', 'li'].map((n) => [n, `\\operatorname{${n}}`])),
 }
 
@@ -734,6 +765,8 @@ const paren = (t) => `\\left(${t}\\right)`
 
 function letter(name) {
   if (name === 'pi') return '\\pi'
+  if (name === '_G') return 'G'
+  if (name === '_g') return '\\gamma'
   const m = /^([a-zA-Z])(\d+)$/.exec(name)
   if (m) return `${m[1]}_{${m[2]}}`
   return name.length > 1 ? (name === 'theta' ? '\\theta' : `\\mathrm{${name}}`) : name

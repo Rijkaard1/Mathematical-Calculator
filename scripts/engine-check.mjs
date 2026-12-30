@@ -4,6 +4,10 @@ import { solve } from '../src/engine/antiderivative.js';
 import * as S from '../src/engine/sym.js';
 import { math, normalize } from '../src/engine/common.js';
 import { PROBLEMS } from './hard-integrals.mjs';
+import { PROBLEMS as DEFINITE } from './hard-definite.mjs';
+import { area } from '../src/engine/area.js';
+import { endpoint } from '../src/engine/definite.js';
+import { evalNumber } from '../src/engine/common.js';
 const cases = [
  ['arithmetic',{expr:'(3 + 4) × 12 ÷ 7'}],['arithmetic',{expr:'2^10 - 5!'}],['arithmetic',{expr:'1/3 + 1/4'}],['arithmetic',{expr:'√(16) + sin(π/2)'}],['arithmetic',{expr:'-3+5*2'}],['arithmetic',{expr:'5/0'}],['arithmetic',{expr:'ln(e) + log(100)'}],['arithmetic',{expr:'0.1+0.2'}],['arithmetic',{expr:'x+1'}],['arithmetic',{expr:'2*(3+'}],['arithmetic',{expr:'√(-4)'}],['arithmetic',{expr:'(3+2i)×(1−i)'}],['arithmetic',{expr:'e^(i×π)'}],['arithmetic',{expr:'(-8)^(1/3)'}],
  ['algebra',{expr:'x^2 - 5x + 6 = 0',var:'x'},'Solve'],['algebra',{expr:'2x+3=7'},'Solve'],['algebra',{expr:'x^2=2'},'Solve'],['algebra',{expr:'x^2+1=0'},'Solve'],['algebra',{expr:'x^2+2x+5=0'},'Solve'],['algebra',{expr:'x^3=1'},'Solve'],['algebra',{expr:'x^4+1=0'},'Solve'],['algebra',{expr:'(x+1)^3'},'Expand'],['algebra',{expr:'x^4-1'},'Factor'],['algebra',{expr:'(x^2-1)/(x-1)'},'Simplify'],['algebra',{expr:'sin(x)^2+cos(x)^2'},'Simplify'],
@@ -64,5 +68,20 @@ for (const { expr } of PROBLEMS) {
   if (!good || !points) { wrong++; console.log('WRONG collection', expr) }
 }
 console.log(`\n${PROBLEMS.length} problems from the collection checked`)
+// Definite integrals: compare with the published value, or with the measured area
+// where the source prints none.
+const exactly = { G: 0.915965594177219, g: 0.5772156649015329 }
+for (const p of DEFINITE) {
+  const r = compute('integral', { ...p, var: 'x' }, 'Definite')
+  let want
+  if (p.value === 'div') want = Infinity
+  else if (p.value) want = math.evaluate(p.value, exactly)
+  else {
+    const [a, b] = [p.lower, p.upper].map((t) => endpoint(evalNumber(t), normalize(t)))
+    want = area(S.fromText(normalize(p.expr)), 'x', a, b)
+  }
+  if (r.error || !(r.value === want || Math.abs(r.value - want) < 1e-8 * Math.abs(want) + 1e-13)) { wrong++; console.log('WRONG definite', p.expr, r.error ?? r.value, 'not', want) }
+}
+console.log(`${DEFINITE.length} definite integrals checked`)
 console.log(`\n${integrals.length} integrals and ${limits.length} limits checked, ${wrong} wrong`)
 process.exitCode = wrong ? 1 : 0

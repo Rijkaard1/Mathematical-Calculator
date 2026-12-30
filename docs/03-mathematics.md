@@ -134,7 +134,20 @@ You give a lower and upper bound. Bounds can be numbers, expressions like π/2, 
 | ∫₀¹ 1/√x dx | 2 | Infinite at one end, still works |
 | ∫₀¹ x ln(x) dx | −1/4 | Limit at the lower end |
 | ∫₋∞^∞ 1/(x² + 1) dx | π | Limits at both ends |
-| ∫₀¹ e^(−x²) dx | ≈ 0.7468 | Numerical estimate |
+| ∫₀^2π \|1 + 2 sin x\| dx | 4√3 + 2π/3 | Split where the sign changes |
+| ∫₀^(5π/2) 1/(2 + cos x) dx | 7π√3/9 | Antiderivative jumps, so take it in pieces |
+| ∫₀¹ ln(1 + x)/(1 + x²) dx | (π/8) ln 2 | x = tan t, then the mirror trick |
+| ∫₀^π x sin x/(1 + cos²x) dx | π²/4 | Mirror trick |
+| ∫₀^2π (sin x + cos x)¹¹ dx | 0 | Symmetry |
+| ∫₀^∞ sin(x)/x dx | π/2 | Dirichlet integral |
+| ∫₀^∞ x³/(eˣ − 1) dx | π⁴/15 | Zeta function |
+| ∫₀^∞ e⁻ˣ ln x dx | −γ | Derivative of the gamma function |
+| ∫₀¹ e^(−x²) dx | (√π/2) erf(1) ≈ 0.7468 | Named function |
+| ∫₀¹ xˣ dx | ≈ 0.7834 | Measured, because there is no formula |
+
+Every exact answer is compared with the measured area before it is shown. Famous integrals are
+explained and named, with the formula used. The calculator is tested on 188 hard definite integrals,
+listed in `scripts/hard-definite.mjs`.
 
 If the function blows up to infinity *inside* the interval (like 1/x² from −1 to 1), the
 calculator says that it diverges, instead of giving a wrong number.
@@ -179,4 +192,4 @@ To be honest about its limits:
 - **Algebra shows fewer steps than calculus.** Solving a cubic, for example, shows the factors but
   not how each one was found.
 - **No matrices, statistics or differential equations.**
-- Integrals with no formula are given as a **decimal estimate**, not an exact value.
+- Definite integrals with no formula are given as a **decimal**, not an exact value.

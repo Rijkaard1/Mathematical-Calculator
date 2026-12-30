@@ -68,9 +68,13 @@ Mathematical-Calculator/
 │       ├── methods.js      ← methods for harder integrals
 │       ├── ratfun.js       ← fractions of polynomials
 │       ├── special.js      ← erf, Si, Ci, Ei, Fresnel and Li₂ as numbers
-│       ├── integral.js     ← the Integrals page: limits, checks, areas
+│       ├── integral.js     ← the Integrals page
+│       ├── definite.js     ← definite integrals: choosing a method
+│       ├── famous.js       ← definite integrals with well-known values
+│       ├── area.js         ← measuring areas as numbers
 │       └── limit.js
 ├── scripts/hard-integrals.mjs ← 191 hard integrals and where they came from
+├── scripts/hard-definite.mjs ← 188 hard definite integrals with published values
 ├── scripts/engine-check.mjs ← a test script that runs many example problems
 └── .github/workflows/deploy.yml ← automatic publishing to GitHub Pages
 ```
@@ -176,9 +180,17 @@ The answer is then
 **differentiated back** and compared with the original function at several points. If they
 differ, it is thrown away.
 
-With limits, F(b) − F(a) is also compared with a **numerical area** (Simpson's rule, which adds
-up 2000 thin strips). If no everyday function works, as with e^(−x²), the numerical area is
-given instead. If the area is infinite, the calculator says so.
+**With limits**, `definite.js` first measures the area carefully as a number (`area.js`), including
+areas that run to infinity, blow up at a point or never stop waving. If the area is infinite, it says
+where the trouble is. Then it looks for an exact answer:
+
+1. symmetry that makes the area 0
+2. splitting at corners of absolute values, and counting repeats of a wave
+3. famous results such as the Dirichlet, Gaussian, gamma and zeta integrals (`famous.js`)
+4. the antiderivative at the two limits, in pieces if it jumps
+5. the mirror trick (swap x for a + b − x) and x = tan t
+
+An exact answer is only shown if it agrees with the measured area. Otherwise the decimal is given.
 
 ### Limits — the working must agree with the numbers
 The engine first moves in on the point with numbers, from the left and from the right, to see
